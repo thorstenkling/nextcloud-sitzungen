@@ -1,0 +1,143 @@
+<?php
+
+declare(strict_types=1);
+
+namespace OCA\Sitzungen\Controller;
+
+use OCA\Sitzungen\Db\ResolutionVote;
+use OCA\Sitzungen\Exception\ForbiddenException;
+use OCA\Sitzungen\Service\ResolutionService;
+use OCP\AppFramework\ApiController;
+use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\AppFramework\Http;
+use OCP\AppFramework\Http\Attribute\NoAdminRequired;
+use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
+use OCP\AppFramework\Http\DataResponse;
+use OCP\IRequest;
+
+class ResolutionController extends ApiController {
+	public function __construct(
+		string $appName,
+		IRequest $request,
+		private ResolutionService $resolutionService,
+	) {
+		parent::__construct($appName, $request);
+	}
+
+	/**
+	 * Add a resolution to an agenda item (any board member)
+	 *
+	 * @param int $id agenda item id
+	 * @param string $title
+	 * @param ?string $description optional
+	 * @return DataResponse<Http::STATUS_CREATED, \OCA\Sitzungen\Db\Resolution, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function create(int $id, string $title, ?string $description = null): DataResponse {
+		$title = trim($title);
+		if ($title === '' || mb_strlen($title) > 256) {
+			return new DataResponse(['message' => 'Invalid title'], Http::STATUS_BAD_REQUEST);
+		}
+		if ($description !== null) {
+			$description = trim($description);
+			if ($description === '') {
+				$description = null;
+			}
+		}
+
+		try {
+			$resolution = $this->resolutionService->createResolution($id, $title, $description);
+			return new DataResponse($resolution, Http::STATUS_CREATED);
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Agenda item not found'], Http::STATUS_NOT_FOUND);
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		}
+	}
+
+	/**
+	 * List all resolutions, each with meeting date and votes (any board member)
+	 *
+	 * @return DataResponse<Http::STATUS_OK, array<int, array<string, mixed>>, array{}>|DataResponse<Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function index(): DataResponse {
+		try {
+			return new DataResponse($this->resolutionService->listResolutions());
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		}
+	}
+
+	/**
+	 * Single resolution with meeting date and votes (any board member)
+	 *
+	 * @param int $id
+	 * @return DataResponse<Http::STATUS_OK, array<string, mixed>, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function show(int $id): DataResponse {
+		try {
+			return new DataResponse($this->resolutionService->getResolution($id));
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Resolution not found'], Http::STATUS_NOT_FOUND);
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		}
+	}
+
+	/**
+	 * Case-insensitive search in title and description (any board member)
+	 *
+	 * @param string $query
+	 * @return DataResponse<Http::STATUS_OK, array<int, array<string, mixed>>, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function search(string $query = ''): DataResponse {
+		$query = trim($query);
+		if ($query === '') {
+			return new DataResponse(['message' => 'Query required'], Http::STATUS_BAD_REQUEST);
+		}
+
+		try {
+			return new DataResponse($this->resolutionService->searchResolutions($query));
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		}
+	}
+
+	/**
+	 * Cast or update a vote (upsert, any board member)
+	 *
+	 * @param int $id resolution id
+	 * @param string $userId
+	 * @param string $vote yes|no|abstention
+	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\ResolutionVote, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function vote(int $id, string $userId, string $vote): DataResponse {
+		$userId = trim($userId);
+		if ($userId === '') {
+			return new DataResponse(['message' => 'Invalid userId'], Http::STATUS_BAD_REQUEST);
+		}
+		if (!in_array($vote, ResolutionVote::VOTES, true)) {
+			return new DataResponse(['message' => 'Invalid vote'], Http::STATUS_BAD_REQUEST);
+		}
+
+		try {
+			$voteEntity = $this->resolutionService->vote($id, $userId, $vote);
+			return new DataResponse($voteEntity);
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Resolution not found'], Http::STATUS_NOT_FOUND);
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (\InvalidArgumentException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		}
+	}
+}

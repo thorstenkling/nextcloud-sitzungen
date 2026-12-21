@@ -26,10 +26,11 @@ class ParticipantService {
 
 	/**
 	 * Any board member can add a participant. The timestamp defaults to
-	 * now but may be a past timestamp (retroactive entry).
+	 * now but may be a past timestamp (retroactive entry). The participant
+	 * must be a member of one of the configured board groups.
 	 *
 	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
-	 * @throws \InvalidArgumentException if the user does not exist
+	 * @throws \InvalidArgumentException if the user does not exist or is no board member
 	 * @throws \OCP\AppFramework\Db\DoesNotExistException if the meeting does not exist
 	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
 	 * @throws \OCP\DB\Exception
@@ -39,8 +40,12 @@ class ParticipantService {
 		// 404 if the meeting does not exist
 		$this->meetingMapper->findById($meetingId);
 
-		if ($this->userManager->get($userId) === null) {
+		$user = $this->userManager->get($userId);
+		if ($user === null) {
 			throw new \InvalidArgumentException('Unknown user: ' . $userId);
+		}
+		if (!$this->roleService->isBoardMember($user)) {
+			throw new \InvalidArgumentException('User is not a board member: ' . $userId);
 		}
 
 		$participant = new Participant();

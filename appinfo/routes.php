@@ -21,5 +21,10 @@ return [
 		['name' => 'audit_log#index', 'url' => '/api/v1/meetings/{id}/audit-log', 'verb' => 'GET'],
 		['name' => 'meeting#approveAgenda', 'url' => '/api/v1/meetings/{id}/approve-agenda', 'verb' => 'POST'],
 		['name' => 'meeting#approvePreviousProtocol', 'url' => '/api/v1/meetings/{id}/approve-previous-protocol', 'verb' => 'POST'],
+		['name' => 'resolution#create', 'url' => '/api/v1/agenda-items/{id}/resolutions', 'verb' => 'POST'],
+		['name' => 'resolution#index', 'url' => '/api/v1/resolutions', 'verb' => 'GET'],
+		['name' => 'resolution#search', 'url' => '/api/v1/resolutions/search', 'verb' => 'GET'],
+		['name' => 'resolution#show', 'url' => '/api/v1/resolutions/{id}', 'verb' => 'GET', 'requirements' => ['id' => '\d+']],
+		['name' => 'resolution#vote', 'url' => '/api/v1/resolutions/{id}/votes', 'verb' => 'PUT', 'requirements' => ['id' => '\d+']],
 	],
 ];

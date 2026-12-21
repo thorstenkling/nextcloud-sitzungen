@@ -26,6 +26,7 @@ class AuditLog extends Entity implements \JsonSerializable {
 	public const ENTITY_MEETING = 'meeting';
 	public const ENTITY_PROTOCOL_ENTRY = 'protocol_entry';
 	public const ENTITY_PARTICIPANT = 'participant';
+	public const ENTITY_RESOLUTION = 'resolution';
 
 	/** @var ?int */
 	protected $meetingId = null;
