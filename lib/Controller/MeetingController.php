@@ -176,4 +176,45 @@ class MeetingController extends ApiController {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		}
 	}
+
+	/**
+	 * Approve the agenda of a meeting (chair only)
+	 *
+	 * @param int $id
+	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\Meeting, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function approveAgenda(int $id): DataResponse {
+		try {
+			$meeting = $this->meetingService->approveAgenda($id);
+			return new DataResponse($meeting);
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		}
+	}
+
+	/**
+	 * Approve the protocol of the previous meeting, lock its protocol
+	 * entries and export it as PDF (chair only)
+	 *
+	 * @param int $id
+	 * @return DataResponse<Http::STATUS_OK, array{meeting: \OCA\Sitzungen\Db\Meeting, pdfPath: string}, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN|Http::STATUS_CONFLICT, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function approvePreviousProtocol(int $id): DataResponse {
+		try {
+			$result = $this->meetingService->approvePreviousProtocol($id);
+			return new DataResponse($result);
+		} catch (DoesNotExistException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_NOT_FOUND);
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (ConflictException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_CONFLICT);
+		}
+	}
 }

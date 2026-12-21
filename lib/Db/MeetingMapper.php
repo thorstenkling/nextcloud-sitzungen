@@ -44,4 +44,25 @@ class MeetingMapper extends QBMapper {
 
 		return $this->findEntity($qb);
 	}
+
+	/**
+	 * Latest ended meeting before the given meeting's start date.
+	 *
+	 * @throws \OCP\DB\Exception
+	 */
+	public function findPreviousEndedMeeting(Meeting $meeting): ?Meeting {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('status', $qb->createNamedParameter(Meeting::STATUS_ENDED)))
+			->andWhere($qb->expr()->lt(
+				'start_date',
+				$qb->createNamedParameter($meeting->getStartDate(), IQueryBuilder::PARAM_DATETIME_MUTABLE),
+			))
+			->orderBy('start_date', 'DESC')
+			->setMaxResults(1);
+
+		$meetings = $this->findEntities($qb);
+		return $meetings[0] ?? null;
+	}
 }

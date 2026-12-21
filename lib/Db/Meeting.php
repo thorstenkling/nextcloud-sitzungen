@@ -17,6 +17,10 @@ use OCP\AppFramework\Db\Entity;
  * @method void setStatus(string $status)
  * @method bool getAgendaFinalized()
  * @method void setAgendaFinalized(bool $agendaFinalized)
+ * @method bool getAgendaApproved()
+ * @method void setAgendaApproved(bool $agendaApproved)
+ * @method string getProtocolStatus()
+ * @method void setProtocolStatus(string $protocolStatus)
  * @method ?string getMinuteTaker()
  * @method void setMinuteTaker(?string $minuteTaker)
  * @method ?\DateTime getStartedAt()
@@ -41,6 +45,10 @@ class Meeting extends Entity implements \JsonSerializable {
 		self::STATUS_ENDED,
 	];
 
+	public const PROTOCOL_STATUS_DRAFT = 'draft';
+	public const PROTOCOL_STATUS_PENDING_APPROVAL = 'pending_approval';
+	public const PROTOCOL_STATUS_APPROVED = 'approved';
+
 	/** @var ?string */
 	protected $title = null;
 
@@ -55,6 +63,12 @@ class Meeting extends Entity implements \JsonSerializable {
 
 	/** @var ?bool */
 	protected $agendaFinalized = null;
+
+	/** @var ?bool */
+	protected $agendaApproved = null;
+
+	/** @var ?string */
+	protected $protocolStatus = null;
 
 	/** @var ?string */
 	protected $minuteTaker = null;
@@ -80,6 +94,8 @@ class Meeting extends Entity implements \JsonSerializable {
 		$this->addType('endDate', 'datetime');
 		$this->addType('status', 'string');
 		$this->addType('agendaFinalized', 'bool');
+		$this->addType('agendaApproved', 'bool');
+		$this->addType('protocolStatus', 'string');
 		$this->addType('minuteTaker', 'string');
 		$this->addType('startedAt', 'datetime');
 		$this->addType('endedAt', 'datetime');
@@ -97,6 +113,8 @@ class Meeting extends Entity implements \JsonSerializable {
 			'endDate' => $this->getEndDate()?->format(\DateTime::ATOM),
 			'status' => $this->getStatus(),
 			'agendaFinalized' => $this->getAgendaFinalized(),
+			'agendaApproved' => $this->getAgendaApproved(),
+			'protocolStatus' => $this->getProtocolStatus(),
 			'minuteTaker' => $this->getMinuteTaker(),
 			'startedAt' => $this->getStartedAt()?->format(\DateTime::ATOM),
 			'endedAt' => $this->getEndedAt()?->format(\DateTime::ATOM),

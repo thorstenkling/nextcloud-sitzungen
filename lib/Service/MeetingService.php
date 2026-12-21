@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OCA\Sitzungen\Service;
 
+use OCA\Sitzungen\AppInfo\Application;
 use OCA\Sitzungen\Db\AgendaItemMapper;
 use OCA\Sitzungen\Db\AuditLog;
 use OCA\Sitzungen\Db\Meeting;
@@ -11,7 +12,9 @@ use OCA\Sitzungen\Db\MeetingMapper;
 use OCA\Sitzungen\Db\ParticipantMapper;
 use OCA\Sitzungen\Db\ProtocolEntryMapper;
 use OCA\Sitzungen\Exception\ConflictException;
+use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\IUserManager;
+use OCP\Notification\IManager;
 
 /**
  * Meeting use cases. All permission checks happen here, not in controllers.
@@ -25,6 +28,8 @@ class MeetingService {
 		private RoleService $roleService,
 		private AuditLogService $auditLogService,
 		private IUserManager $userManager,
+		private IManager $notificationManager,
+		private ProtocolPdfService $protocolPdfService,
 	) {
 	}
 
@@ -52,6 +57,8 @@ class MeetingService {
 		$meeting->setEndDate($endDate);
 		$meeting->setStatus(Meeting::STATUS_PLANNED);
 		$meeting->setAgendaFinalized(false);
+		$meeting->setAgendaApproved(false);
+		$meeting->setProtocolStatus(Meeting::PROTOCOL_STATUS_DRAFT);
 		$meeting->setCreatedBy($userId);
 		$meeting->setCreatedAt($now);
 		$meeting->setUpdatedAt($now);
@@ -88,6 +95,9 @@ class MeetingService {
 	}
 
 	/**
+	 * Finalizes the agenda and notifies all board members about the
+	 * invitation.
+	 *
 	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
 	 * @throws \OCP\AppFramework\Db\DoesNotExistException
 	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
@@ -99,8 +109,23 @@ class MeetingService {
 		$meeting = $this->meetingMapper->findById($id);
 		$meeting->setAgendaFinalized(true);
 		$meeting->setUpdatedAt(new \DateTime('now'));
+		$meeting = $this->meetingMapper->update($meeting);
 
-		return $this->meetingMapper->update($meeting);
+		foreach ($this->roleService->getBoardMemberIds() as $memberId) {
+			try {
+				$notification = $this->notificationManager->createNotification();
+				$notification->setApp(Application::APP_ID)
+					->setUser($memberId)
+					->setDateTime(new \DateTime('now'))
+					->setObject('meeting', (string)$id)
+					->setSubject('agenda_finalized', ['title' => $meeting->getTitle()]);
+				$this->notificationManager->notify($notification);
+			} catch (\Exception) {
+				// a single failing recipient must not block the others
+			}
+		}
+
+		return $meeting;
 	}
 
 	/**
@@ -151,6 +176,7 @@ class MeetingService {
 		$now = new \DateTime('now');
 		$meeting->setStatus(Meeting::STATUS_ENDED);
 		$meeting->setEndedAt($now);
+		$meeting->setProtocolStatus(Meeting::PROTOCOL_STATUS_PENDING_APPROVAL);
 		$meeting->setUpdatedAt($now);
 		$meeting = $this->meetingMapper->update($meeting);
 
@@ -195,5 +221,70 @@ class MeetingService {
 		);
 
 		return $meeting;
+	}
+
+	/**
+	 * Approves the agenda of a meeting. Chair only.
+	 *
+	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
+	 * @throws \OCP\AppFramework\Db\DoesNotExistException
+	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
+	 * @throws \OCP\DB\Exception
+	 */
+	public function approveAgenda(int $id): Meeting {
+		$userId = $this->roleService->requireChair();
+
+		$meeting = $this->meetingMapper->findById($id);
+		$meeting->setAgendaApproved(true);
+		$meeting->setUpdatedAt(new \DateTime('now'));
+		$meeting = $this->meetingMapper->update($meeting);
+
+		$this->auditLogService->log($id, $userId, 'agenda_approved', AuditLog::ENTITY_MEETING, $id);
+
+		return $meeting;
+	}
+
+	/**
+	 * Approves the protocol of the previous meeting (latest ended meeting
+	 * before this meeting's start date), locks its protocol entries and
+	 * exports the protocol as PDF into the approving user's files.
+	 *
+	 * @return array{meeting: Meeting, pdfPath: string}
+	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
+	 * @throws DoesNotExistException if the meeting or no previous ended meeting exists
+	 * @throws ConflictException if the previous protocol is already approved
+	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
+	 * @throws \OCP\DB\Exception
+	 * @throws \OCP\Files\NotPermittedException
+	 */
+	public function approvePreviousProtocol(int $id): array {
+		$chairUserId = $this->roleService->requireChair();
+
+		$meeting = $this->meetingMapper->findById($id);
+
+		$previous = $this->meetingMapper->findPreviousEndedMeeting($meeting);
+		if ($previous === null) {
+			throw new DoesNotExistException('No previous ended meeting found');
+		}
+		if ($previous->getProtocolStatus() === Meeting::PROTOCOL_STATUS_APPROVED) {
+			throw new ConflictException('The protocol of the previous meeting is already approved');
+		}
+
+		$previous->setProtocolStatus(Meeting::PROTOCOL_STATUS_APPROVED);
+		$previous->setUpdatedAt(new \DateTime('now'));
+		$previous = $this->meetingMapper->update($previous);
+
+		$pdfPath = $this->protocolPdfService->exportProtocol($previous, $chairUserId);
+
+		$this->auditLogService->log(
+			$previous->getId(),
+			$chairUserId,
+			'protocol_approved',
+			AuditLog::ENTITY_MEETING,
+			$previous->getId(),
+			(string)json_encode(['pdfPath' => $pdfPath]),
+		);
+
+		return ['meeting' => $previous, 'pdfPath' => $pdfPath];
 	}
 }

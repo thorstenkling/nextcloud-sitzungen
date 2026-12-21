@@ -91,4 +91,23 @@ class RoleService {
 		}
 		return $userId;
 	}
+
+	/**
+	 * User IDs of all members of both configured board groups.
+	 *
+	 * @return string[]
+	 */
+	public function getBoardMemberIds(): array {
+		$ids = [];
+		foreach ([$this->getChairGroupId(), $this->getMemberGroupId()] as $groupId) {
+			$group = $this->groupManager->get($groupId);
+			if ($group === null) {
+				continue;
+			}
+			foreach ($group->getUsers() as $user) {
+				$ids[$user->getUID()] = true;
+			}
+		}
+		return array_keys($ids);
+	}
 }

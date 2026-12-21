@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OCA\Sitzungen\AppInfo;
 
+use OCA\Sitzungen\Notification\Notifier;
 use OCA\Sitzungen\Service\RoleService;
 use OCP\AppFramework\App;
 use OCP\AppFramework\Bootstrap\IBootContext;
@@ -20,6 +21,7 @@ class Application extends App implements IBootstrap {
 	}
 
 	public function register(IRegistrationContext $context): void {
+		$context->registerNotifierService(Notifier::class);
 	}
 
 	public function boot(IBootContext $context): void {

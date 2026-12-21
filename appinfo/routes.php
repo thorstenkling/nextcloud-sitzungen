@@ -19,5 +19,7 @@ return [
 		['name' => 'protocol_entry#destroy', 'url' => '/api/v1/protocol-entries/{id}', 'verb' => 'DELETE'],
 		['name' => 'participant#create', 'url' => '/api/v1/meetings/{id}/participants', 'verb' => 'POST'],
 		['name' => 'audit_log#index', 'url' => '/api/v1/meetings/{id}/audit-log', 'verb' => 'GET'],
+		['name' => 'meeting#approveAgenda', 'url' => '/api/v1/meetings/{id}/approve-agenda', 'verb' => 'POST'],
+		['name' => 'meeting#approvePreviousProtocol', 'url' => '/api/v1/meetings/{id}/approve-previous-protocol', 'verb' => 'POST'],
 	],
 ];

@@ -10,6 +10,7 @@ use OCA\Sitzungen\Db\Meeting;
 use OCA\Sitzungen\Db\MeetingMapper;
 use OCA\Sitzungen\Db\ProtocolEntry;
 use OCA\Sitzungen\Db\ProtocolEntryMapper;
+use OCA\Sitzungen\Exception\ConflictException;
 use OCA\Sitzungen\Exception\ForbiddenException;
 
 /**
@@ -28,9 +29,10 @@ class ProtocolEntryService {
 
 	/**
 	 * Any board member can write protocol entries — also after the
-	 * meeting has ended.
+	 * meeting has ended, but not once its protocol is approved.
 	 *
 	 * @throws ForbiddenException
+	 * @throws ConflictException if the meeting's protocol is already approved
 	 * @throws \OCP\AppFramework\Db\DoesNotExistException if the agenda item does not exist
 	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
 	 * @throws \OCP\DB\Exception
@@ -38,6 +40,8 @@ class ProtocolEntryService {
 	public function createEntry(int $agendaItemId, string $content): ProtocolEntry {
 		$userId = $this->roleService->requireBoardMember();
 		$item = $this->agendaItemMapper->findById($agendaItemId);
+		$meeting = $this->meetingMapper->findById($item->getMeetingId());
+		$this->checkProtocolNotLocked($meeting);
 
 		$now = new \DateTime('now');
 		$entry = new ProtocolEntry();
@@ -74,6 +78,7 @@ class ProtocolEntryService {
 		$entry = $this->protocolEntryMapper->findById($id);
 		$meeting = $this->getMeetingForEntry($entry);
 		$this->checkManagePermission($entry, $meeting, $userId);
+		$this->checkProtocolNotLocked($meeting);
 
 		$entry->setContent($content);
 		$entry->setUpdatedAt(new \DateTime('now'));
@@ -105,6 +110,7 @@ class ProtocolEntryService {
 		$entry = $this->protocolEntryMapper->findById($id);
 		$meeting = $this->getMeetingForEntry($entry);
 		$this->checkManagePermission($entry, $meeting, $userId);
+		$this->checkProtocolNotLocked($meeting);
 
 		$deleted = $this->protocolEntryMapper->delete($entry);
 
@@ -129,6 +135,17 @@ class ProtocolEntryService {
 	private function getMeetingForEntry(ProtocolEntry $entry): Meeting {
 		$item = $this->agendaItemMapper->findById($entry->getAgendaItemId());
 		return $this->meetingMapper->findById($item->getMeetingId());
+	}
+
+	/**
+	 * Protocol entries of an approved meeting are locked.
+	 *
+	 * @throws ConflictException
+	 */
+	private function checkProtocolNotLocked(Meeting $meeting): void {
+		if ($meeting->getProtocolStatus() === Meeting::PROTOCOL_STATUS_APPROVED) {
+			throw new ConflictException('The protocol of an approved meeting is locked');
+		}
 	}
 
 	/**
