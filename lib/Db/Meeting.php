@@ -17,6 +17,12 @@ use OCP\AppFramework\Db\Entity;
  * @method void setStatus(string $status)
  * @method bool getAgendaFinalized()
  * @method void setAgendaFinalized(bool $agendaFinalized)
+ * @method ?string getMinuteTaker()
+ * @method void setMinuteTaker(?string $minuteTaker)
+ * @method ?\DateTime getStartedAt()
+ * @method void setStartedAt(?\DateTime $startedAt)
+ * @method ?\DateTime getEndedAt()
+ * @method void setEndedAt(?\DateTime $endedAt)
  * @method string getCreatedBy()
  * @method void setCreatedBy(string $createdBy)
  * @method \DateTime getCreatedAt()
@@ -28,15 +34,11 @@ class Meeting extends Entity implements \JsonSerializable {
 	public const STATUS_PLANNED = 'planned';
 	public const STATUS_ACTIVE = 'active';
 	public const STATUS_ENDED = 'ended';
-	public const STATUS_PENDING_APPROVAL = 'pending_approval';
-	public const STATUS_APPROVED = 'approved';
 
 	public const STATUSES = [
 		self::STATUS_PLANNED,
 		self::STATUS_ACTIVE,
 		self::STATUS_ENDED,
-		self::STATUS_PENDING_APPROVAL,
-		self::STATUS_APPROVED,
 	];
 
 	/** @var ?string */
@@ -55,6 +57,15 @@ class Meeting extends Entity implements \JsonSerializable {
 	protected $agendaFinalized = null;
 
 	/** @var ?string */
+	protected $minuteTaker = null;
+
+	/** @var ?\DateTime */
+	protected $startedAt = null;
+
+	/** @var ?\DateTime */
+	protected $endedAt = null;
+
+	/** @var ?string */
 	protected $createdBy = null;
 
 	/** @var ?\DateTime */
@@ -69,6 +80,9 @@ class Meeting extends Entity implements \JsonSerializable {
 		$this->addType('endDate', 'datetime');
 		$this->addType('status', 'string');
 		$this->addType('agendaFinalized', 'bool');
+		$this->addType('minuteTaker', 'string');
+		$this->addType('startedAt', 'datetime');
+		$this->addType('endedAt', 'datetime');
 		$this->addType('createdBy', 'string');
 		$this->addType('createdAt', 'datetime');
 		$this->addType('updatedAt', 'datetime');
@@ -83,6 +97,9 @@ class Meeting extends Entity implements \JsonSerializable {
 			'endDate' => $this->getEndDate()?->format(\DateTime::ATOM),
 			'status' => $this->getStatus(),
 			'agendaFinalized' => $this->getAgendaFinalized(),
+			'minuteTaker' => $this->getMinuteTaker(),
+			'startedAt' => $this->getStartedAt()?->format(\DateTime::ATOM),
+			'endedAt' => $this->getEndedAt()?->format(\DateTime::ATOM),
 			'createdBy' => $this->getCreatedBy(),
 			'createdAt' => $this->getCreatedAt()?->format(\DateTime::ATOM),
 			'updatedAt' => $this->getUpdatedAt()?->format(\DateTime::ATOM),

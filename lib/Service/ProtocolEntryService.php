@@ -1,0 +1,163 @@
+<?php
+
+declare(strict_types=1);
+
+namespace OCA\Sitzungen\Service;
+
+use OCA\Sitzungen\Db\AgendaItemMapper;
+use OCA\Sitzungen\Db\AuditLog;
+use OCA\Sitzungen\Db\Meeting;
+use OCA\Sitzungen\Db\MeetingMapper;
+use OCA\Sitzungen\Db\ProtocolEntry;
+use OCA\Sitzungen\Db\ProtocolEntryMapper;
+use OCA\Sitzungen\Exception\ForbiddenException;
+
+/**
+ * Protocol entry use cases. All permission checks happen here,
+ * not in controllers.
+ */
+class ProtocolEntryService {
+	public function __construct(
+		private ProtocolEntryMapper $protocolEntryMapper,
+		private AgendaItemMapper $agendaItemMapper,
+		private MeetingMapper $meetingMapper,
+		private RoleService $roleService,
+		private AuditLogService $auditLogService,
+	) {
+	}
+
+	/**
+	 * Any board member can write protocol entries — also after the
+	 * meeting has ended.
+	 *
+	 * @throws ForbiddenException
+	 * @throws \OCP\AppFramework\Db\DoesNotExistException if the agenda item does not exist
+	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
+	 * @throws \OCP\DB\Exception
+	 */
+	public function createEntry(int $agendaItemId, string $content): ProtocolEntry {
+		$userId = $this->roleService->requireBoardMember();
+		$item = $this->agendaItemMapper->findById($agendaItemId);
+
+		$now = new \DateTime('now');
+		$entry = new ProtocolEntry();
+		$entry->setAgendaItemId($agendaItemId);
+		$entry->setAuthor($userId);
+		$entry->setContent($content);
+		$entry->setCreatedAt($now);
+		$entry->setUpdatedAt($now);
+		$entry = $this->protocolEntryMapper->insert($entry);
+
+		$this->auditLogService->log(
+			$item->getMeetingId(),
+			$userId,
+			'created',
+			AuditLog::ENTITY_PROTOCOL_ENTRY,
+			$entry->getId(),
+			(string)json_encode(['agendaItemId' => $agendaItemId]),
+		);
+
+		return $entry;
+	}
+
+	/**
+	 * The author, the meeting's minute-taker (if a board member) or the
+	 * chair can edit an entry.
+	 *
+	 * @throws ForbiddenException
+	 * @throws \OCP\AppFramework\Db\DoesNotExistException
+	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
+	 * @throws \OCP\DB\Exception
+	 */
+	public function updateEntry(int $id, string $content): ProtocolEntry {
+		$userId = $this->requireUserId();
+		$entry = $this->protocolEntryMapper->findById($id);
+		$meeting = $this->getMeetingForEntry($entry);
+		$this->checkManagePermission($entry, $meeting, $userId);
+
+		$entry->setContent($content);
+		$entry->setUpdatedAt(new \DateTime('now'));
+		$entry = $this->protocolEntryMapper->update($entry);
+
+		$this->auditLogService->log(
+			$meeting->getId(),
+			$userId,
+			'updated',
+			AuditLog::ENTITY_PROTOCOL_ENTRY,
+			$entry->getId(),
+			(string)json_encode(['agendaItemId' => $entry->getAgendaItemId()]),
+		);
+
+		return $entry;
+	}
+
+	/**
+	 * The author, the meeting's minute-taker (if a board member) or the
+	 * chair can delete an entry.
+	 *
+	 * @throws ForbiddenException
+	 * @throws \OCP\AppFramework\Db\DoesNotExistException
+	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
+	 * @throws \OCP\DB\Exception
+	 */
+	public function deleteEntry(int $id): ProtocolEntry {
+		$userId = $this->requireUserId();
+		$entry = $this->protocolEntryMapper->findById($id);
+		$meeting = $this->getMeetingForEntry($entry);
+		$this->checkManagePermission($entry, $meeting, $userId);
+
+		$deleted = $this->protocolEntryMapper->delete($entry);
+
+		$this->auditLogService->log(
+			$meeting->getId(),
+			$userId,
+			'deleted',
+			AuditLog::ENTITY_PROTOCOL_ENTRY,
+			$entry->getId(),
+			(string)json_encode(['agendaItemId' => $entry->getAgendaItemId()]),
+		);
+
+		return $deleted;
+	}
+
+	/**
+	 * @throws ForbiddenException
+	 * @throws \OCP\AppFramework\Db\DoesNotExistException
+	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
+	 * @throws \OCP\DB\Exception
+	 */
+	private function getMeetingForEntry(ProtocolEntry $entry): Meeting {
+		$item = $this->agendaItemMapper->findById($entry->getAgendaItemId());
+		return $this->meetingMapper->findById($item->getMeetingId());
+	}
+
+	/**
+	 * @throws ForbiddenException
+	 */
+	private function checkManagePermission(ProtocolEntry $entry, Meeting $meeting, string $userId): void {
+		if ($entry->getAuthor() === $userId) {
+			return;
+		}
+		if ($meeting->getMinuteTaker() !== null
+			&& $meeting->getMinuteTaker() === $userId
+			&& $this->roleService->isBoardMember()
+		) {
+			return;
+		}
+		if ($this->roleService->isChair()) {
+			return;
+		}
+		throw new ForbiddenException('Only the author, a board-member minute-taker or the chair can change this protocol entry');
+	}
+
+	/**
+	 * @throws ForbiddenException
+	 */
+	private function requireUserId(): string {
+		$userId = $this->roleService->getCurrentUserId();
+		if ($userId === null) {
+			throw new ForbiddenException('Login required');
+		}
+		return $userId;
+	}
+}

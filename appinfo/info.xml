@@ -5,7 +5,7 @@
 	<name>Sitzungen</name>
 	<summary>Tool für die Vorstandsarbeit in Vereinen</summary>
 	<description>Dieses Tool unterstützt die Vorbereitung und Protokollierung von Vorstandssitzungen.</description>
-	<version>1.1.0</version>
+	<version>1.2.0</version>
 	<licence>AGPL-3.0-or-later</licence>
 	<author mail="nextcloud-verein@kling.casa" homepage="">Thorsten Kling</author>
 	<namespace>Sitzungen</namespace>

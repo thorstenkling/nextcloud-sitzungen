@@ -11,5 +11,13 @@ return [
 		['name' => 'agenda_item#create', 'url' => '/api/v1/meetings/{id}/agenda-items', 'verb' => 'POST'],
 		['name' => 'agenda_item#update', 'url' => '/api/v1/agenda-items/{id}', 'verb' => 'PUT'],
 		['name' => 'agenda_item#destroy', 'url' => '/api/v1/agenda-items/{id}', 'verb' => 'DELETE'],
+		['name' => 'meeting#start', 'url' => '/api/v1/meetings/{id}/start', 'verb' => 'POST'],
+		['name' => 'meeting#end', 'url' => '/api/v1/meetings/{id}/end', 'verb' => 'POST'],
+		['name' => 'meeting#setMinuteTaker', 'url' => '/api/v1/meetings/{id}/minute-taker', 'verb' => 'PUT'],
+		['name' => 'protocol_entry#create', 'url' => '/api/v1/agenda-items/{id}/protocol-entries', 'verb' => 'POST'],
+		['name' => 'protocol_entry#update', 'url' => '/api/v1/protocol-entries/{id}', 'verb' => 'PUT'],
+		['name' => 'protocol_entry#destroy', 'url' => '/api/v1/protocol-entries/{id}', 'verb' => 'DELETE'],
+		['name' => 'participant#create', 'url' => '/api/v1/meetings/{id}/participants', 'verb' => 'POST'],
+		['name' => 'audit_log#index', 'url' => '/api/v1/meetings/{id}/audit-log', 'verb' => 'GET'],
 	],
 ];

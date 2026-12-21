@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OCA\Sitzungen\Controller;
 
+use OCA\Sitzungen\Exception\ConflictException;
 use OCA\Sitzungen\Exception\ForbiddenException;
 use OCA\Sitzungen\Service\MeetingService;
 use OCP\AppFramework\ApiController;
@@ -70,16 +71,16 @@ class MeetingController extends ApiController {
 	}
 
 	/**
-	 * Get a single meeting with its agenda items
+	 * Get a single meeting with its agenda items, protocol entries and participants
 	 *
 	 * @param int $id
-	 * @return DataResponse<Http::STATUS_OK, array{meeting: \OCA\Sitzungen\Db\Meeting, items: \OCA\Sitzungen\Db\AgendaItem[]}, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 * @return DataResponse<Http::STATUS_OK, array{meeting: \OCA\Sitzungen\Db\Meeting, items: array<int, array<string, mixed>>, participants: \OCA\Sitzungen\Db\Participant[]}, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
 	 */
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
 	public function show(int $id): DataResponse {
 		try {
-			$result = $this->meetingService->getMeetingWithItems($id);
+			$result = $this->meetingService->getMeetingDetails($id);
 			return new DataResponse($result);
 		} catch (DoesNotExistException) {
 			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
@@ -104,6 +105,75 @@ class MeetingController extends ApiController {
 			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		}
+	}
+
+	/**
+	 * Start a planned meeting (chair only, planned -> active)
+	 *
+	 * @param int $id
+	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\Meeting, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN|Http::STATUS_CONFLICT, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function start(int $id): DataResponse {
+		try {
+			$meeting = $this->meetingService->startMeeting($id);
+			return new DataResponse($meeting);
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (ConflictException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_CONFLICT);
+		}
+	}
+
+	/**
+	 * End an active meeting (chair only, status ended)
+	 *
+	 * @param int $id
+	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\Meeting, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN|Http::STATUS_CONFLICT, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function end(int $id): DataResponse {
+		try {
+			$meeting = $this->meetingService->endMeeting($id);
+			return new DataResponse($meeting);
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (ConflictException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_CONFLICT);
+		}
+	}
+
+	/**
+	 * Set the minute-taker of a meeting (chair only)
+	 *
+	 * @param int $id
+	 * @param string $userId
+	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\Meeting, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function setMinuteTaker(int $id, string $userId): DataResponse {
+		$userId = trim($userId);
+		if ($userId === '') {
+			return new DataResponse(['message' => 'Invalid userId'], Http::STATUS_BAD_REQUEST);
+		}
+
+		try {
+			$meeting = $this->meetingService->setMinuteTaker($id, $userId);
+			return new DataResponse($meeting);
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (\InvalidArgumentException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		}
 	}
 }
