@@ -1,0 +1,107 @@
+<?php
+
+declare(strict_types=1);
+
+namespace OCA\Sitzungen\Controller;
+
+use OCA\Sitzungen\Exception\ForbiddenException;
+use OCA\Sitzungen\Service\AgendaItemService;
+use OCP\AppFramework\ApiController;
+use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\AppFramework\Http;
+use OCP\AppFramework\Http\Attribute\NoAdminRequired;
+use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
+use OCP\AppFramework\Http\DataResponse;
+use OCP\IRequest;
+
+class AgendaItemController extends ApiController {
+	public function __construct(
+		string $appName,
+		IRequest $request,
+		private AgendaItemService $agendaItemService,
+	) {
+		parent::__construct($appName, $request);
+	}
+
+	/**
+	 * Create an agenda item (TOP) for a meeting
+	 *
+	 * @param int $id meeting id
+	 * @param string $title
+	 * @param int $position optional, defaults to 0
+	 * @return DataResponse<Http::STATUS_CREATED, \OCA\Sitzungen\Db\AgendaItem, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function create(int $id, string $title, int $position = 0): DataResponse {
+		$title = trim($title);
+		if ($title === '' || mb_strlen($title) > 256) {
+			return new DataResponse(['message' => 'Invalid title'], Http::STATUS_BAD_REQUEST);
+		}
+		if ($position < 0) {
+			return new DataResponse(['message' => 'Invalid position'], Http::STATUS_BAD_REQUEST);
+		}
+
+		try {
+			$item = $this->agendaItemService->createItem($id, $title, $position);
+			return new DataResponse($item, Http::STATUS_CREATED);
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		}
+	}
+
+	/**
+	 * Edit an agenda item (title and/or position, reordering). Chair only.
+	 *
+	 * @param int $id
+	 * @param ?string $title
+	 * @param ?int $position
+	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\AgendaItem, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function update(int $id, ?string $title = null, ?int $position = null): DataResponse {
+		if ($title === null && $position === null) {
+			return new DataResponse(['message' => 'Nothing to update'], Http::STATUS_BAD_REQUEST);
+		}
+		if ($title !== null) {
+			$title = trim($title);
+			if ($title === '' || mb_strlen($title) > 256) {
+				return new DataResponse(['message' => 'Invalid title'], Http::STATUS_BAD_REQUEST);
+			}
+		}
+		if ($position !== null && $position < 0) {
+			return new DataResponse(['message' => 'Invalid position'], Http::STATUS_BAD_REQUEST);
+		}
+
+		try {
+			$item = $this->agendaItemService->updateItem($id, $title, $position);
+			return new DataResponse($item);
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Agenda item not found'], Http::STATUS_NOT_FOUND);
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		}
+	}
+
+	/**
+	 * Delete an agenda item. Allowed for the item's creator and the chair.
+	 *
+	 * @param int $id
+	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\AgendaItem, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function destroy(int $id): DataResponse {
+		try {
+			$item = $this->agendaItemService->deleteItem($id);
+			return new DataResponse($item);
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Agenda item not found'], Http::STATUS_NOT_FOUND);
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		}
+	}
+}

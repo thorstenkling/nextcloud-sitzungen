@@ -7,6 +7,7 @@ namespace OCA\Sitzungen\Controller;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\ApiRoute;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
+use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\OCSController;
 
@@ -22,6 +23,7 @@ class ApiController extends OCSController {
 	 * 200: Data returned
 	 */
 	#[NoAdminRequired]
+	#[NoCSRFRequired]
 	#[ApiRoute(verb: 'GET', url: '/api')]
 	public function index(): DataResponse {
 		return new DataResponse(

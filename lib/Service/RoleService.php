@@ -1,0 +1,94 @@
+<?php
+
+declare(strict_types=1);
+
+namespace OCA\Sitzungen\Service;
+
+use OCA\Sitzungen\AppInfo\Application;
+use OCA\Sitzungen\Exception\ForbiddenException;
+use OCP\IAppConfig;
+use OCP\IGroupManager;
+use OCP\IUser;
+use OCP\IUserSession;
+
+/**
+ * Resolves the board roles (chair / member) of the current user.
+ *
+ * The Nextcloud group IDs for both roles are stored in the app config
+ * and can be changed by an admin; the constants below are the defaults.
+ */
+class RoleService {
+	public const CONFIG_CHAIR_GROUP = 'sitzungen_chair_group';
+	public const CONFIG_MEMBER_GROUP = 'sitzungen_member_group';
+	public const DEFAULT_CHAIR_GROUP = 'Vorstandsvorsitzende';
+	public const DEFAULT_MEMBER_GROUP = 'Vorstandsmitglieder';
+
+	public function __construct(
+		private IGroupManager $groupManager,
+		private IUserSession $userSession,
+		private IAppConfig $appConfig,
+	) {
+	}
+
+	public function getChairGroupId(): string {
+		return $this->appConfig->getValueString(
+			Application::APP_ID,
+			self::CONFIG_CHAIR_GROUP,
+			self::DEFAULT_CHAIR_GROUP,
+		);
+	}
+
+	public function getMemberGroupId(): string {
+		return $this->appConfig->getValueString(
+			Application::APP_ID,
+			self::CONFIG_MEMBER_GROUP,
+			self::DEFAULT_MEMBER_GROUP,
+		);
+	}
+
+	public function getCurrentUserId(): ?string {
+		return $this->userSession->getUser()?->getUID();
+	}
+
+	public function isChair(?IUser $user = null): bool {
+		$user ??= $this->userSession->getUser();
+		if ($user === null) {
+			return false;
+		}
+		return $this->groupManager->isInGroup($user->getUID(), $this->getChairGroupId());
+	}
+
+	/**
+	 * Board member = member of the chair group or the member group.
+	 */
+	public function isBoardMember(?IUser $user = null): bool {
+		$user ??= $this->userSession->getUser();
+		if ($user === null) {
+			return false;
+		}
+		return $this->groupManager->isInGroup($user->getUID(), $this->getChairGroupId())
+			|| $this->groupManager->isInGroup($user->getUID(), $this->getMemberGroupId());
+	}
+
+	/**
+	 * @throws ForbiddenException if the current user is no board member
+	 */
+	public function requireBoardMember(): string {
+		$userId = $this->getCurrentUserId();
+		if ($userId === null || !$this->isBoardMember()) {
+			throw new ForbiddenException('Board membership required');
+		}
+		return $userId;
+	}
+
+	/**
+	 * @throws ForbiddenException if the current user is not the chair
+	 */
+	public function requireChair(): string {
+		$userId = $this->getCurrentUserId();
+		if ($userId === null || !$this->isChair()) {
+			throw new ForbiddenException('Chair role required');
+		}
+		return $userId;
+	}
+}

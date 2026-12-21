@@ -1,0 +1,109 @@
+<?php
+
+declare(strict_types=1);
+
+namespace OCA\Sitzungen\Controller;
+
+use OCA\Sitzungen\Exception\ForbiddenException;
+use OCA\Sitzungen\Service\MeetingService;
+use OCP\AppFramework\ApiController;
+use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\AppFramework\Http;
+use OCP\AppFramework\Http\Attribute\NoAdminRequired;
+use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
+use OCP\AppFramework\Http\DataResponse;
+use OCP\IRequest;
+
+class MeetingController extends ApiController {
+	public function __construct(
+		string $appName,
+		IRequest $request,
+		private MeetingService $meetingService,
+	) {
+		parent::__construct($appName, $request);
+	}
+
+	/**
+	 * List all meetings
+	 *
+	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\Meeting[], array{}>|DataResponse<Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function index(): DataResponse {
+		try {
+			return new DataResponse($this->meetingService->listMeetings());
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		}
+	}
+
+	/**
+	 * Create a meeting
+	 *
+	 * @param string $title
+	 * @param string $startDate ISO 8601 datetime
+	 * @param ?string $endDate ISO 8601 datetime, optional
+	 * @return DataResponse<Http::STATUS_CREATED, \OCA\Sitzungen\Db\Meeting, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function create(string $title, string $startDate, ?string $endDate = null): DataResponse {
+		$title = trim($title);
+		if ($title === '' || mb_strlen($title) > 256) {
+			return new DataResponse(['message' => 'Invalid title'], Http::STATUS_BAD_REQUEST);
+		}
+
+		try {
+			$start = new \DateTime($startDate);
+			$end = $endDate !== null && trim($endDate) !== '' ? new \DateTime($endDate) : null;
+		} catch (\Exception) {
+			return new DataResponse(['message' => 'Invalid date format'], Http::STATUS_BAD_REQUEST);
+		}
+
+		try {
+			$meeting = $this->meetingService->createMeeting($title, $start, $end);
+			return new DataResponse($meeting, Http::STATUS_CREATED);
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		}
+	}
+
+	/**
+	 * Get a single meeting with its agenda items
+	 *
+	 * @param int $id
+	 * @return DataResponse<Http::STATUS_OK, array{meeting: \OCA\Sitzungen\Db\Meeting, items: \OCA\Sitzungen\Db\AgendaItem[]}, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function show(int $id): DataResponse {
+		try {
+			$result = $this->meetingService->getMeetingWithItems($id);
+			return new DataResponse($result);
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		}
+	}
+
+	/**
+	 * Finalize the agenda of a meeting (chair only)
+	 *
+	 * @param int $id
+	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\Meeting, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function finalize(int $id): DataResponse {
+		try {
+			$meeting = $this->meetingService->finalizeAgenda($id);
+			return new DataResponse($meeting);
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		}
+	}
+}
