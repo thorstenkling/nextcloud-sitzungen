@@ -16,8 +16,9 @@ use OCP\IUserManager;
 
 /**
  * To-do use cases. Create/update/delete require the current user to be
- * the minute-taker of the meeting that owns the agenda item; listing
- * requires board membership. All permission checks happen here.
+ * the minute-taker of the meeting that owns the agenda item AND a member
+ * of one of the configured board groups; listing requires board
+ * membership. All permission checks happen here.
  */
 class TodoService {
 	public function __construct(
@@ -32,7 +33,7 @@ class TodoService {
 
 	/**
 	 * @param string[] $assignees user ids
-	 * @throws ForbiddenException if the current user is not the meeting's minute-taker
+	 * @throws ForbiddenException if the current user is not a board-member minute-taker of the meeting
 	 * @throws \InvalidArgumentException if an assignee does not exist
 	 * @throws \OCP\AppFramework\Db\DoesNotExistException if the agenda item does not exist
 	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
@@ -95,7 +96,7 @@ class TodoService {
 
 	/**
 	 * @param string[]|null $assignees null means "no change", an empty array clears all assignees
-	 * @throws ForbiddenException if the current user is not the meeting's minute-taker
+	 * @throws ForbiddenException if the current user is not a board-member minute-taker of the meeting
 	 * @throws \InvalidArgumentException if an assignee does not exist
 	 * @throws \OCP\AppFramework\Db\DoesNotExistException
 	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
@@ -140,7 +141,7 @@ class TodoService {
 	}
 
 	/**
-	 * @throws ForbiddenException if the current user is not the meeting's minute-taker
+	 * @throws ForbiddenException if the current user is not a board-member minute-taker of the meeting
 	 * @throws \OCP\AppFramework\Db\DoesNotExistException
 	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
 	 * @throws \OCP\DB\Exception
@@ -165,13 +166,16 @@ class TodoService {
 	}
 
 	/**
-	 * @throws ForbiddenException
+	 * @throws ForbiddenException if the current user is not a board-member minute-taker
 	 */
 	private function requireMinuteTaker(Meeting $meeting): string {
 		$userId = $this->roleService->getCurrentUserId();
 		$minuteTaker = $meeting->getMinuteTaker();
 		if ($userId === null || $minuteTaker === null || $userId !== $minuteTaker) {
 			throw new ForbiddenException('Only the meeting\'s minute-taker can manage to-dos');
+		}
+		if (!$this->roleService->isBoardMember()) {
+			throw new ForbiddenException('Only a board-member minute-taker can manage to-dos');
 		}
 		return $userId;
 	}
