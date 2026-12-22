@@ -94,7 +94,7 @@ class MeetingController extends ApiController {
 	 * Finalize the agenda of a meeting (chair only)
 	 *
 	 * @param int $id
-	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\Meeting, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\Meeting, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN|Http::STATUS_CONFLICT, array{message: string}, array{}>
 	 */
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
@@ -106,6 +106,8 @@ class MeetingController extends ApiController {
 			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (ConflictException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_CONFLICT);
 		}
 	}
 
@@ -115,7 +117,7 @@ class MeetingController extends ApiController {
 	 * members; the agenda stays editable until finalizeAgenda().
 	 *
 	 * @param int $id
-	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\Meeting, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\Meeting, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN|Http::STATUS_CONFLICT, array{message: string}, array{}>
 	 */
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
@@ -127,6 +129,8 @@ class MeetingController extends ApiController {
 			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (ConflictException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_CONFLICT);
 		}
 	}
 
@@ -177,7 +181,7 @@ class MeetingController extends ApiController {
 	 *
 	 * @param int $id
 	 * @param string $userId
-	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\Meeting, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\Meeting, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN|Http::STATUS_CONFLICT, array{message: string}, array{}>
 	 */
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
@@ -196,6 +200,8 @@ class MeetingController extends ApiController {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		} catch (\InvalidArgumentException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		} catch (ConflictException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_CONFLICT);
 		}
 	}
 
@@ -204,7 +210,7 @@ class MeetingController extends ApiController {
 	 *
 	 * @param int $id
 	 * @param string $location empty string clears the location
-	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\Meeting, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\Meeting, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN|Http::STATUS_CONFLICT, array{message: string}, array{}>
 	 */
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
@@ -218,6 +224,8 @@ class MeetingController extends ApiController {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		} catch (\InvalidArgumentException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		} catch (ConflictException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_CONFLICT);
 		}
 	}
 
@@ -227,7 +235,7 @@ class MeetingController extends ApiController {
 	 *
 	 * @param int $id
 	 * @param string $userId
-	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\Meeting, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\Meeting, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN|Http::STATUS_CONFLICT, array{message: string}, array{}>
 	 */
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
@@ -246,6 +254,8 @@ class MeetingController extends ApiController {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		} catch (\InvalidArgumentException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		} catch (ConflictException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_CONFLICT);
 		}
 	}
 
@@ -253,7 +263,7 @@ class MeetingController extends ApiController {
 	 * Approve the agenda of a meeting (chair only)
 	 *
 	 * @param int $id
-	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\Meeting, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\Meeting, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN|Http::STATUS_CONFLICT, array{message: string}, array{}>
 	 */
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
@@ -265,6 +275,31 @@ class MeetingController extends ApiController {
 			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (ConflictException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_CONFLICT);
+		}
+	}
+
+	/**
+	 * Approve an ended meeting (Sitzung genehmigen): protocol status becomes
+	 * approved, the meeting is read-only afterwards and the protocol PDF is
+	 * exported into the approving user's files (chair only)
+	 *
+	 * @param int $id
+	 * @return DataResponse<Http::STATUS_OK, array{meeting: \OCA\Sitzungen\Db\Meeting, pdfPath: string}, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN|Http::STATUS_CONFLICT, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function approve(int $id): DataResponse {
+		try {
+			$result = $this->meetingService->approveMeeting($id);
+			return new DataResponse($result);
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (ConflictException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_CONFLICT);
 		}
 	}
 

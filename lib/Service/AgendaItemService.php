@@ -24,9 +24,13 @@ class AgendaItemService {
 	}
 
 	/**
-	 * @throws ConflictException if the meeting's agenda is finalized (read-only)
+	 * @throws ConflictException if the meeting is approved or its agenda is
+	 *                           finalized (read-only)
 	 */
 	private function requireEditableAgenda(Meeting $meeting): void {
+		if ($meeting->getProtocolStatus() === Meeting::PROTOCOL_STATUS_APPROVED) {
+			throw new ConflictException('An approved meeting is read-only');
+		}
 		if ($meeting->getAgendaFinalized()) {
 			throw new ConflictException('The agenda is finalized and read-only');
 		}

@@ -160,7 +160,7 @@ class MeetingService {
 	}
 
 	/**
-	 * @return array{meeting: Meeting, items: array<int, array<string, mixed>>, participants: \OCA\Sitzungen\Db\Participant[], permissions: array{userId: string, isChair: bool, isBoardMember: bool}}
+	 * @return array{meeting: Meeting, items: array<int, array<string, mixed>>, participants: \OCA\Sitzungen\Db\Participant[], permissions: array{userId: string, isChair: bool, isBoardMember: bool, timezone: string}}
 	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
 	 * @throws \OCP\AppFramework\Db\DoesNotExistException
 	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
@@ -192,8 +192,20 @@ class MeetingService {
 				'userId' => $userId,
 				'isChair' => $this->roleService->isChair(),
 				'isBoardMember' => true,
+				// timezone of the viewing user, for rendering server-recorded
+				// UTC instants (started_at, created_at, ...) in local time
+				'timezone' => $this->roleService->getTimeZone($userId),
 			],
 		];
+	}
+
+	/**
+	 * @throws ConflictException if the meeting's protocol is approved (read-only)
+	 */
+	private function requireNotApproved(Meeting $meeting): void {
+		if ($meeting->getProtocolStatus() === Meeting::PROTOCOL_STATUS_APPROVED) {
+			throw new ConflictException('An approved meeting is read-only');
+		}
 	}
 
 	/**
@@ -210,6 +222,7 @@ class MeetingService {
 		$this->roleService->requireChair();
 
 		$meeting = $this->meetingMapper->findById($id);
+		$this->requireNotApproved($meeting);
 		$now = new \DateTime('now');
 		$meeting->setAgendaSentAt($now);
 		$meeting->setUpdatedAt($now);
@@ -246,6 +259,7 @@ class MeetingService {
 		$this->roleService->requireChair();
 
 		$meeting = $this->meetingMapper->findById($id);
+		$this->requireNotApproved($meeting);
 		$meeting->setAgendaFinalized(true);
 		$meeting->setUpdatedAt(new \DateTime('now'));
 		return $this->meetingMapper->update($meeting);
@@ -280,7 +294,7 @@ class MeetingService {
 	}
 
 	/**
-	 * Ends an active meeting (status ended, sets ended_at).
+	 * Ends an active meeting (status ended, sets ended_at and end_date).
 	 *
 	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
 	 * @throws ConflictException if the meeting is not active
@@ -299,6 +313,7 @@ class MeetingService {
 		$now = new \DateTime('now');
 		$meeting->setStatus(Meeting::STATUS_ENDED);
 		$meeting->setEndedAt($now);
+		$meeting->setEndDate($now);
 		$meeting->setProtocolStatus(Meeting::PROTOCOL_STATUS_PENDING_APPROVAL);
 		$meeting->setUpdatedAt($now);
 		$meeting = $this->meetingMapper->update($meeting);
@@ -322,6 +337,7 @@ class MeetingService {
 		$chairUserId = $this->roleService->requireChair();
 
 		$meeting = $this->meetingMapper->findById($id);
+		$this->requireNotApproved($meeting);
 		$user = $this->userManager->get($userId);
 		if ($user === null) {
 			throw new \InvalidArgumentException('Unknown user: ' . $userId);
@@ -360,6 +376,7 @@ class MeetingService {
 		$userId = $this->roleService->requireChair();
 
 		$meeting = $this->meetingMapper->findById($id);
+		$this->requireNotApproved($meeting);
 		$location = trim($location);
 		if (mb_strlen($location) > 256) {
 			throw new \InvalidArgumentException('Location must not exceed 256 characters');
@@ -395,6 +412,7 @@ class MeetingService {
 		$actorId = $this->roleService->requireChair();
 
 		$meeting = $this->meetingMapper->findById($id);
+		$this->requireNotApproved($meeting);
 		$user = $this->userManager->get($userId);
 		if ($user === null) {
 			throw new \InvalidArgumentException('Unknown user: ' . $userId);
@@ -431,6 +449,7 @@ class MeetingService {
 		$userId = $this->roleService->requireChair();
 
 		$meeting = $this->meetingMapper->findById($id);
+		$this->requireNotApproved($meeting);
 		$meeting->setAgendaApproved(true);
 		$meeting->setUpdatedAt(new \DateTime('now'));
 		$meeting = $this->meetingMapper->update($meeting);
@@ -438,6 +457,48 @@ class MeetingService {
 		$this->auditLogService->log($id, $userId, 'agenda_approved', AuditLog::ENTITY_MEETING, $id);
 
 		return $meeting;
+	}
+
+	/**
+	 * Approves an ended meeting (Sitzung genehmigen): the protocol status
+	 * becomes approved, the whole meeting is read-only from then on and
+	 * the protocol is exported as PDF into the approving user's files.
+	 *
+	 * @return array{meeting: Meeting, pdfPath: string}
+	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
+	 * @throws ConflictException if the meeting is not ended or already approved
+	 * @throws \OCP\AppFramework\Db\DoesNotExistException
+	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
+	 * @throws \OCP\DB\Exception
+	 * @throws \OCP\Files\NotPermittedException
+	 */
+	public function approveMeeting(int $id): array {
+		$chairUserId = $this->roleService->requireChair();
+
+		$meeting = $this->meetingMapper->findById($id);
+		if ($meeting->getStatus() !== Meeting::STATUS_ENDED) {
+			throw new ConflictException('Only an ended meeting can be approved');
+		}
+		if ($meeting->getProtocolStatus() === Meeting::PROTOCOL_STATUS_APPROVED) {
+			throw new ConflictException('The meeting is already approved');
+		}
+
+		$meeting->setProtocolStatus(Meeting::PROTOCOL_STATUS_APPROVED);
+		$meeting->setUpdatedAt(new \DateTime('now'));
+		$meeting = $this->meetingMapper->update($meeting);
+
+		$pdfPath = $this->protocolPdfService->exportProtocol($meeting, $chairUserId);
+
+		$this->auditLogService->log(
+			$id,
+			$chairUserId,
+			'protocol_approved',
+			AuditLog::ENTITY_MEETING,
+			$id,
+			(string)json_encode(['pdfPath' => $pdfPath]),
+		);
+
+		return ['meeting' => $meeting, 'pdfPath' => $pdfPath];
 	}
 
 	/**

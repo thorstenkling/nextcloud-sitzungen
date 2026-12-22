@@ -97,6 +97,8 @@ export interface MeetingDetails {
 		userId: string
 		isChair: boolean
 		isBoardMember: boolean
+		/** Nextcloud timezone of the viewing user, for rendering UTC instants */
+		timezone: string
 	}
 }
 
@@ -174,6 +176,11 @@ export async function startMeeting(id: number): Promise<Meeting> {
 
 export async function endMeeting(id: number): Promise<Meeting> {
 	const { data } = await axios.post(apiUrl(`/meetings/${id}/end`))
+	return data
+}
+
+export async function approveMeeting(id: number): Promise<{ meeting: Meeting; pdfPath: string }> {
+	const { data } = await axios.post(apiUrl(`/meetings/${id}/approve`))
 	return data
 }
 

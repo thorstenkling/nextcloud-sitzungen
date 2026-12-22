@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OCA\Sitzungen\Service;
 
 use OCA\Sitzungen\Db\AuditLog;
+use OCA\Sitzungen\Db\Meeting;
 use OCA\Sitzungen\Db\MeetingMapper;
 use OCA\Sitzungen\Db\Participant;
 use OCA\Sitzungen\Db\ParticipantMapper;
@@ -40,7 +41,8 @@ class ParticipantService {
 	public function addParticipant(int $meetingId, string $userId, ?\DateTime $timestamp): Participant {
 		$currentUserId = $this->roleService->requireBoardMember();
 		// 404 if the meeting does not exist
-		$this->meetingMapper->findById($meetingId);
+		$meeting = $this->meetingMapper->findById($meetingId);
+		$this->requireNotApproved($meeting);
 
 		$user = $this->userManager->get($userId);
 		if ($user === null) {
@@ -84,6 +86,7 @@ class ParticipantService {
 		$currentUserId = $this->roleService->requireBoardMember();
 
 		$participant = $this->participantMapper->findById($id);
+		$this->requireNotApproved($this->meetingMapper->findById($participant->getMeetingId()));
 		$this->participantMapper->delete($participant);
 
 		$this->auditLogService->log(
@@ -96,5 +99,14 @@ class ParticipantService {
 		);
 
 		return $participant;
+	}
+
+	/**
+	 * @throws ConflictException if the meeting's protocol is approved (read-only)
+	 */
+	private function requireNotApproved(Meeting $meeting): void {
+		if ($meeting->getProtocolStatus() === Meeting::PROTOCOL_STATUS_APPROVED) {
+			throw new ConflictException('An approved meeting is read-only');
+		}
 	}
 }

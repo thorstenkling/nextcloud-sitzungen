@@ -18,6 +18,8 @@ use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
 use OCP\Files\NotFoundException;
 use OCP\IAppConfig;
+use OCP\IConfig;
+use OCP\IUserManager;
 
 /**
  * Renders a meeting protocol as PDF and stores it in the user's files.
@@ -33,13 +35,22 @@ class ProtocolPdfService {
 		private IRootFolder $rootFolder,
 		private IAppConfig $appConfig,
 		private RichTextSanitizer $richTextSanitizer,
+		private IUserManager $userManager,
+		private IConfig $config,
 	) {
 	}
 
 	/**
 	 * Generates the protocol PDF of the given meeting and stores it in
-	 * <configured folder>/protokoll-<meetingId>.pdf of the given user's files
-	 * (default folder: /Protokolle).
+	 * <configured folder>/<year of the meeting start>/<meeting title>.pdf
+	 * of the given user's files (default folder: /Protokolle). When a file
+	 * with the same name already exists, an incremental number is appended
+	 * ("<title>-2.pdf", "<title>-3.pdf", ...) instead of overwriting.
+	 *
+	 * Server-recorded timestamps (end of the meeting, participant and entry
+	 * times) are UTC instants and are rendered in the timezone of the
+	 * approving user; user-entered wall times (start, planned end) are
+	 * printed as entered.
 	 *
 	 * @return string the stored file path, relative to the user's files
 	 * @throws \OCP\DB\Exception
@@ -56,18 +67,34 @@ class ProtocolPdfService {
 		}
 		$participants = $this->participantMapper->findByMeetingId($meeting->getId());
 
-		$pdf = $this->renderPdf($meeting, $itemsData, $participants);
+		$pdf = $this->renderPdf($meeting, $itemsData, $participants, $this->userTimeZone($userId));
 
-		return $this->store($userId, $meeting->getId(), $pdf);
+		return $this->store($meeting, $userId, $pdf);
+	}
+
+	/**
+	 * Timezone of the given user (their Nextcloud personal setting),
+	 * falling back to the server default and finally UTC.
+	 */
+	private function userTimeZone(string $userId): \DateTimeZone {
+		$tzString = trim($this->config->getUserValue($userId, 'core', 'timezone', ''));
+		if ($tzString === '') {
+			$tzString = date_default_timezone_get();
+		}
+		try {
+			return new \DateTimeZone($tzString);
+		} catch (\Exception) {
+			return new \DateTimeZone('UTC');
+		}
 	}
 
 	/**
 	 * @param array<int, array{item: AgendaItem, entries: ProtocolEntry[]}> $itemsData
 	 * @param Participant[] $participants
 	 */
-	private function renderPdf(Meeting $meeting, array $itemsData, array $participants): string {
+	private function renderPdf(Meeting $meeting, array $itemsData, array $participants, \DateTimeZone $timeZone): string {
 		$dompdf = new Dompdf();
-		$dompdf->loadHtml($this->buildHtml($meeting, $itemsData, $participants));
+		$dompdf->loadHtml($this->buildHtml($meeting, $itemsData, $participants, $timeZone));
 		$dompdf->setPaper('A4', 'portrait');
 		$dompdf->render();
 
@@ -78,9 +105,20 @@ class ProtocolPdfService {
 	 * @param array<int, array{item: AgendaItem, entries: ProtocolEntry[]}> $itemsData
 	 * @param Participant[] $participants
 	 */
-	private function buildHtml(Meeting $meeting, array $itemsData, array $participants): string {
+	private function buildHtml(Meeting $meeting, array $itemsData, array $participants, \DateTimeZone $timeZone): string {
 		$e = static fn (?string $value): string => htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
+		// user-entered wall times (start, planned end) are printed as stored
 		$formatDate = static fn (?\DateTime $date): string => $date?->format('d.m.Y H:i') ?? '—';
+		// server-recorded timestamps are stored as UTC wall time and are
+		// shown in the approving user's timezone
+		$formatInstant = static function (?\DateTime $date) use ($timeZone): string {
+			if ($date === null) {
+				return '—';
+			}
+			$utc = new \DateTime($date->format('Y-m-d H:i:s'), new \DateTimeZone('UTC'));
+			return $utc->setTimezone($timeZone)->format('d.m.Y H:i');
+		};
+		$displayName = fn (string $userId): string => $this->userManager->get($userId)?->getDisplayName() ?? $userId;
 
 		$html = '<!DOCTYPE html><html><head><meta charset="utf-8">'
 			. '<style>body{font-family:Helvetica,sans-serif;font-size:11pt;color:#222;}'
@@ -89,23 +127,37 @@ class ProtocolPdfService {
 			. '.entry{margin-bottom:10pt;}</style></head><body>';
 
 		$html .= '<h1>Protokoll: ' . $e($meeting->getTitle()) . '</h1>';
+		// the actual end (a UTC instant) wins; a planned end_date is a
+		// user-entered wall time and is printed as entered
+		$end = $meeting->getEndedAt() !== null
+			? $formatInstant($meeting->getEndedAt())
+			: $formatDate($meeting->getEndDate());
 		$html .= '<p class="meta">Beginn: ' . $e($formatDate($meeting->getStartDate()))
-			. ' &nbsp;|&nbsp; Ende: ' . $e($formatDate($meeting->getEndDate())) . '</p>';
+			. ' &nbsp;|&nbsp; Ende: ' . $e($end) . '</p>';
 
 		$html .= '<h2>Teilnehmer</h2><ul>';
 		foreach ($participants as $participant) {
-			$html .= '<li>' . $e($participant->getUserId())
-				. ' <span class="meta">(' . $e($formatDate($participant->getParticipantTimestamp())) . ')</span></li>';
+			$html .= '<li>' . $e($displayName($participant->getUserId()))
+				. ' <span class="meta">(' . $e($formatInstant($participant->getParticipantTimestamp())) . ')</span></li>';
 		}
 		$html .= '</ul>';
 
-		$html .= '<h2>Tagesordnung</h2>';
+		// the complete agenda, without protocol entries
+		$html .= '<h2>Tagesordnung</h2><ul>';
 		foreach ($itemsData as $data) {
 			$item = $data['item'];
-			$html .= '<h3>TOP ' . $e((string)$item->getPosition()) . ': ' . $e($item->getTitle()) . '</h3>';
+			$html .= '<li>TOP ' . $e((string)($item->getPosition() + 1)) . ': ' . $e($item->getTitle()) . '</li>';
+		}
+		$html .= '</ul>';
+
+		// the detailed protocol, one section per agenda item
+		$html .= '<h2>Sitzungsprotokoll</h2>';
+		foreach ($itemsData as $data) {
+			$item = $data['item'];
+			$html .= '<h3>TOP ' . $e((string)($item->getPosition() + 1)) . ': ' . $e($item->getTitle()) . '</h3>';
 			foreach ($data['entries'] as $entry) {
-				$html .= '<p class="entry"><strong>' . $e($entry->getAuthor()) . '</strong>'
-					. ' <span class="meta">(' . $e($formatDate($entry->getCreatedAt())) . ')</span><br>'
+				$html .= '<p class="entry"><strong>' . $e($displayName($entry->getAuthor())) . '</strong>'
+					. ' <span class="meta">(' . $e($formatInstant($entry->getCreatedAt())) . ')</span><br>'
 					. nl2br($this->richTextSanitizer->sanitize((string)$entry->getContent())) . '</p>';
 			}
 		}
@@ -118,15 +170,18 @@ class ProtocolPdfService {
 	/**
 	 * @throws \OCP\Files\NotPermittedException
 	 */
-	private function store(string $userId, int $meetingId, string $pdf): string {
-		$folderName = $this->folderName();
+	private function store(Meeting $meeting, string $userId, string $pdf): string {
 		$folder = $this->rootFolder->getUserFolder($userId);
 
-		// the configured folder may be a nested path, create it segment by segment
-		foreach (explode('/', $folderName) as $segment) {
-			if ($segment === '') {
-				continue;
-			}
+		// hierarchy: <configured folder>/<year of the meeting start>/ —
+		// every segment is created when it does not exist yet
+		$segments = array_values(array_filter(
+			explode('/', $this->folderName()),
+			static fn (string $segment): bool => $segment !== '',
+		));
+		$segments[] = $meeting->getStartDate()->format('Y');
+
+		foreach ($segments as $segment) {
 			try {
 				$next = $folder->get($segment);
 				if (!$next instanceof Folder) {
@@ -138,18 +193,24 @@ class ProtocolPdfService {
 			}
 		}
 
-		$filename = 'protokoll-' . $meetingId . '.pdf';
-		try {
-			$file = $folder->get($filename);
-			if (!$file instanceof File) {
-				throw new \RuntimeException($filename . ' exists but is not a file');
+		// the file is named after the meeting; on a name collision an
+		// incremental number is appended instead of overwriting
+		$base = $meeting->getTitle();
+		$filename = $base . '.pdf';
+		for ($counter = 2; ; $counter++) {
+			try {
+				$existing = $folder->get($filename);
+				if (!$existing instanceof File) {
+					throw new \RuntimeException($filename . ' exists but is not a file');
+				}
+				$filename = $base . '-' . $counter . '.pdf';
+			} catch (NotFoundException) {
+				break;
 			}
-			$file->putContent($pdf);
-		} catch (NotFoundException) {
-			$folder->newFile($filename, $pdf);
 		}
+		$folder->newFile($filename, $pdf);
 
-		return '/' . $folderName . '/' . $filename;
+		return '/' . implode('/', $segments) . '/' . $filename;
 	}
 
 	/**

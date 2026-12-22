@@ -12,6 +12,7 @@ import {
 	meetingsLoading,
 	type MeetingFilter,
 } from '../store'
+import type { Meeting } from '../api'
 
 const route = useRoute()
 
@@ -35,6 +36,14 @@ const statusLabels: Record<string, string> = {
 	planned: 'Geplant',
 	active: 'Laufend',
 	ended: 'Beendet',
+}
+
+// An approved protocol wins over the workflow status in the display
+function statusLabel(meeting: Meeting): string {
+	if (meeting.protocolStatus === 'approved') {
+		return 'Genehmigt'
+	}
+	return statusLabels[meeting.status] ?? meeting.status
 }
 
 // Meeting times are stored as naive wall time (the API tags them +00:00).
@@ -85,7 +94,7 @@ onMounted(loadMeetings)
 								:relative-time="false"
 								:format="dateTimeFormat" />
 						</td>
-						<td>{{ statusLabels[meeting.status] ?? meeting.status }}</td>
+						<td>{{ statusLabel(meeting) }}</td>
 						<td>{{ meeting.agendaFinalized ? 'Ja' : 'Nein' }}</td>
 					</tr>
 				</tbody>

@@ -10,6 +10,7 @@ import type { Directive } from 'vue'
 import {
 	addAgendaItem,
 	addParticipant,
+	approveMeeting,
 	createProtocolEntry,
 	deleteAgendaItem,
 	deleteMeeting,
@@ -73,18 +74,42 @@ function meetingId(): number {
 	return Number(route.params.id)
 }
 
-// Meeting times are stored as naive wall time (the API tags them +00:00).
-// Display them as entered, formatted in the user's Nextcloud locale,
-// instead of converting them to the browser timezone.
+// Entered wall times (start date) are stored naively (the API tags them
+// +00:00). Display them as entered, formatted in the user's Nextcloud
+// locale, instead of converting them to a timezone.
 const dateTimeFormat: Intl.DateTimeFormatOptions = {
 	dateStyle: 'medium',
 	timeStyle: 'short',
 	timeZone: 'UTC',
 }
 
+// Server-recorded timestamps (createdAt, startedAt, participant and item
+// times) are real UTC instants. Display them in the viewing user's
+// Nextcloud timezone — the same source the PDF export uses.
+const instantFormat = computed<Intl.DateTimeFormatOptions>(() => ({
+	dateStyle: 'medium',
+	timeStyle: 'short',
+	timeZone: details.value?.permissions.timezone || 'UTC',
+}))
+
 const isChair = computed(() => details.value?.permissions.isChair ?? false)
 
 const isPlanned = computed(() => details.value?.meeting.status === 'planned')
+
+// Once the protocol is approved the whole meeting is read-only
+const isApproved = computed(() => details.value?.meeting.protocolStatus === 'approved')
+
+// Display status: an approved protocol wins over the workflow status
+const statusLabel = computed(() => {
+	const m = details.value?.meeting
+	if (!m) {
+		return ''
+	}
+	if (m.protocolStatus === 'approved') {
+		return 'Genehmigt'
+	}
+	return statusLabels[m.status] ?? m.status
+})
 
 // Once the agenda is finalized (Tagesordnung finalisieren) it is read-only
 const agendaReadOnly = computed(() => details.value?.meeting.agendaFinalized ?? false)
@@ -141,7 +166,7 @@ function syncProtocolState() {
 // to its author, the minute-taker and the chair (mirrors the backend).
 function canEditProtocol(item: AgendaItem): boolean {
 	const d = details.value
-	if (!d) {
+	if (!d || isApproved.value) {
 		return false
 	}
 	if (protocolEntryIds.value[item.id] === undefined) {
@@ -258,7 +283,7 @@ function optionsFor(current: string | null): ChairGroupUser[] {
 }
 
 function canDelete(item: AgendaItem): boolean {
-	if (agendaReadOnly.value) {
+	if (agendaReadOnly.value || isApproved.value) {
 		return false
 	}
 	return isChair.value || item.createdBy === details.value?.permissions.userId
@@ -272,6 +297,30 @@ const canDeleteMeeting = computed(() => {
 	}
 	return isChair.value || d.meeting.createdBy === d.permissions.userId
 })
+
+// The action section is only rendered when at least one button applies;
+// inapplicable buttons are hidden instead of shown disabled.
+const hasActions = computed(() => {
+	const d = details.value
+	if (!d) {
+		return false
+	}
+	if (canDeleteMeeting.value) {
+		return true
+	}
+	return isChair.value && !isApproved.value
+})
+
+// Path of the PDF created by the last approval, shown as confirmation
+const approvedPdfPath = ref<string | null>(null)
+
+async function approve() {
+	approvedPdfPath.value = null
+	await runAction('approve', async () => {
+		const result = await approveMeeting(meetingId())
+		approvedPdfPath.value = result.pdfPath
+	})
+}
 
 const deleteDialogOpen = ref(false)
 
@@ -436,7 +485,7 @@ async function onMinuteTakerChange(event: Event) {
 }
 
 function armDrag(item: AgendaItem) {
-	if (isChair.value && !agendaReadOnly.value) {
+	if (isChair.value && !agendaReadOnly.value && !isApproved.value) {
 		dragArmed.value = item.id
 	}
 }
@@ -517,28 +566,36 @@ watch(() => route.params.id, async () => {
 		</div>
 
 		<template v-if="details">
-			<section v-if="isChair || canDeleteMeeting" class="detail-section">
+			<section v-if="hasActions" class="detail-section">
 				<div class="action-row">
-					<template v-if="isChair">
-						<NcButton
-							variant="primary"
-							:disabled="busy !== null || details.meeting.agendaSentAt !== null"
-							@click="runAction('sendAgenda', () => sendAgenda(meetingId()))">
-							Tagesordnung verschicken
-						</NcButton>
-						<NcButton
-							variant="primary"
-							:disabled="busy !== null || details.meeting.status !== 'planned'"
-							@click="runAction('start', () => startMeeting(meetingId()))">
-							Sitzung starten
-						</NcButton>
-						<NcButton
-							variant="primary"
-							:disabled="busy !== null || details.meeting.status !== 'active'"
-							@click="runAction('end', () => endMeeting(meetingId()))">
-							Sitzung beenden
-						</NcButton>
-					</template>
+					<NcButton
+						v-if="isChair && !isApproved && details.meeting.agendaSentAt === null"
+						variant="primary"
+						:disabled="busy !== null"
+						@click="runAction('sendAgenda', () => sendAgenda(meetingId()))">
+						Tagesordnung verschicken
+					</NcButton>
+					<NcButton
+						v-if="isChair && !isApproved && details.meeting.status === 'planned'"
+						variant="primary"
+						:disabled="busy !== null"
+						@click="runAction('start', () => startMeeting(meetingId()))">
+						Sitzung starten
+					</NcButton>
+					<NcButton
+						v-if="isChair && !isApproved && details.meeting.status === 'active'"
+						variant="primary"
+						:disabled="busy !== null"
+						@click="runAction('end', () => endMeeting(meetingId()))">
+						Sitzung beenden
+					</NcButton>
+					<NcButton
+						v-if="isChair && !isApproved && details.meeting.status === 'ended'"
+						variant="primary"
+						:disabled="busy !== null"
+						@click="approve">
+						Sitzung genehmigen
+					</NcButton>
 					<NcButton
 						v-if="canDeleteMeeting"
 						variant="error"
@@ -551,6 +608,10 @@ watch(() => route.params.id, async () => {
 
 			<NcNoteCard v-if="actionError" type="error">
 				{{ actionError }}
+			</NcNoteCard>
+
+			<NcNoteCard v-if="approvedPdfPath" type="success">
+				Sitzung genehmigt. Protokoll-PDF gespeichert unter: {{ approvedPdfPath }}
 			</NcNoteCard>
 
 			<section class="detail-section">
@@ -568,7 +629,7 @@ watch(() => route.params.id, async () => {
 					<dt>Ort der Sitzung</dt>
 					<dd>
 						<input
-							v-if="isChair"
+							v-if="isChair && !isApproved"
 							v-model="locationDraft"
 							class="location-input"
 							type="text"
@@ -583,14 +644,14 @@ watch(() => route.params.id, async () => {
 						</template>
 					</dd>
 					<dt>Status der Sitzung</dt>
-					<dd>{{ statusLabels[details.meeting.status] ?? details.meeting.status }}</dd>
+					<dd>{{ statusLabel }}</dd>
 					<dt>Erstellt von</dt>
 					<dd>
 						{{ userDisplay(details.meeting.createdBy) }} am
 						<NcDateTime
 							:timestamp="new Date(details.meeting.createdAt)"
 							:relative-time="false"
-							:format="dateTimeFormat" />
+							:format="instantFormat" />
 					</dd>
 				</dl>
 			</section>
@@ -609,7 +670,7 @@ watch(() => route.params.id, async () => {
 									v-if="details.meeting.startedAt"
 									:timestamp="new Date(details.meeting.startedAt)"
 									:relative-time="false"
-									:format="dateTimeFormat" />
+									:format="instantFormat" />
 								<template v-else>
 									–
 								</template>
@@ -617,7 +678,7 @@ watch(() => route.params.id, async () => {
 							<dt>Leitung der Sitzung</dt>
 							<dd>
 								<select
-									v-if="isChair"
+									v-if="isChair && !isApproved"
 									class="user-select"
 									:value="details.meeting.chair ?? ''"
 									:disabled="busy !== null"
@@ -639,7 +700,7 @@ watch(() => route.params.id, async () => {
 							<dt>Schriftführer</dt>
 							<dd>
 								<select
-									v-if="isChair"
+									v-if="isChair && !isApproved"
 									class="user-select"
 									:value="details.meeting.minuteTaker ?? ''"
 									:disabled="busy !== null"
@@ -681,14 +742,14 @@ watch(() => route.params.id, async () => {
 												type="checkbox"
 												class="attendance-checkbox"
 												:checked="row.participant !== null"
-												:disabled="busy !== null"
+												:disabled="busy !== null || isApproved"
 												:aria-label="`Anwesenheit von ${row.user.displayName}`"
 												@change="toggleAttendance(row.user)">
 											<NcDateTime
 												v-if="row.participant"
 												:timestamp="new Date(row.participant.participantTimestamp)"
 												:relative-time="false"
-												:format="dateTimeFormat" />
+												:format="instantFormat" />
 										</div>
 									</td>
 								</tr>
@@ -710,7 +771,7 @@ watch(() => route.params.id, async () => {
 							dragging: dragIndex === index,
 							'drag-over': overIndex === index && dragIndex !== null && dragIndex !== index,
 						}"
-						:draggable="isChair && !agendaReadOnly && dragArmed === item.id"
+						:draggable="isChair && !agendaReadOnly && !isApproved && dragArmed === item.id"
 						@dragstart="onDragStart($event, index)"
 						@dragover="onDragOver($event, index)"
 						@drop="onDrop($event, index)"
@@ -735,11 +796,11 @@ watch(() => route.params.id, async () => {
 								<NcDateTime
 									:timestamp="new Date(item.createdAt)"
 									:relative-time="false"
-									:format="dateTimeFormat" />
+									:format="instantFormat" />
 							</template>
 						</span>
 						<button
-							v-if="isChair && !agendaReadOnly"
+							v-if="isChair && !agendaReadOnly && !isApproved"
 							type="button"
 							class="icon-btn drag-handle"
 							:title="`Tagesordnungspunkt ${index + 1} verschieben`"
@@ -786,7 +847,7 @@ watch(() => route.params.id, async () => {
 							</svg>
 						</button>
 					</li>
-					<li v-if="!agendaReadOnly" class="new-item-wrapper">
+					<li v-if="!agendaReadOnly && !isApproved" class="new-item-wrapper">
 						<div class="agenda-row new-item-row">
 							<span class="pos">{{ items.length + 1 }}</span>
 							<input
@@ -815,13 +876,13 @@ watch(() => route.params.id, async () => {
 					</li>
 				</ul>
 
-				<template v-if="!isPlanned">
+				<template v-if="!isPlanned && (agendaReadOnly || (isChair && !isApproved))">
 					<div class="detail-sub finalize-block">
 						<p v-if="agendaReadOnly" class="readonly-note">
 							Die Tagesordnung ist genehmigt.
 						</p>
 						<NcButton
-							v-else-if="isChair"
+							v-else-if="isChair && !isApproved"
 							variant="primary"
 							:disabled="busy !== null"
 							@click="runAction('finalize', () => finalizeAgenda(meetingId()))">
@@ -830,7 +891,7 @@ watch(() => route.params.id, async () => {
 					</div>
 				</template>
 
-				<template v-if="agendaReadOnly">
+				<template v-if="agendaReadOnly || isApproved">
 					<div v-for="item in items" :key="item.id" class="protocol-item">
 						<h4 class="detail-sub-title protocol-item-title">
 							{{ item.title }}

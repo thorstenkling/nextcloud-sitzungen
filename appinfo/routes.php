@@ -28,6 +28,7 @@ return [
 		['name' => 'participant#destroy', 'url' => '/api/v1/participants/{id}', 'verb' => 'DELETE', 'requirements' => ['id' => '\d+']],
 		['name' => 'audit_log#index', 'url' => '/api/v1/meetings/{id}/audit-log', 'verb' => 'GET'],
 		['name' => 'meeting#approveAgenda', 'url' => '/api/v1/meetings/{id}/approve-agenda', 'verb' => 'POST'],
+		['name' => 'meeting#approve', 'url' => '/api/v1/meetings/{id}/approve', 'verb' => 'POST'],
 		['name' => 'meeting#approvePreviousProtocol', 'url' => '/api/v1/meetings/{id}/approve-previous-protocol', 'verb' => 'POST'],
 		['name' => 'resolution#create', 'url' => '/api/v1/agenda-items/{id}/resolutions', 'verb' => 'POST'],
 		['name' => 'resolution#index', 'url' => '/api/v1/resolutions', 'verb' => 'GET'],

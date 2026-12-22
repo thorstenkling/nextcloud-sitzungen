@@ -7,6 +7,7 @@ namespace OCA\Sitzungen\Service;
 use OCA\Sitzungen\AppInfo\Application;
 use OCA\Sitzungen\Exception\ForbiddenException;
 use OCP\IAppConfig;
+use OCP\IConfig;
 use OCP\IGroupManager;
 use OCP\IUser;
 use OCP\IUserSession;
@@ -27,6 +28,7 @@ class RoleService {
 		private IGroupManager $groupManager,
 		private IUserSession $userSession,
 		private IAppConfig $appConfig,
+		private IConfig $config,
 	) {
 	}
 
@@ -48,6 +50,17 @@ class RoleService {
 
 	public function getCurrentUserId(): ?string {
 		return $this->userSession->getUser()?->getUID();
+	}
+
+	/**
+	 * Timezone of the given user (their Nextcloud personal setting),
+	 * falling back to the server default. Used to render server-recorded
+	 * UTC instants (started_at, ended_at, created_at, ...) in the user's
+	 * local time.
+	 */
+	public function getTimeZone(string $userId): string {
+		$tz = trim($this->config->getUserValue($userId, 'core', 'timezone', ''));
+		return $tz !== '' ? $tz : date_default_timezone_get();
 	}
 
 	public function isChair(?IUser $user = null): bool {
