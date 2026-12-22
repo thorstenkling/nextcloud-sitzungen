@@ -32,6 +32,19 @@ class MeetingMapper extends QBMapper {
 	}
 
 	/**
+	 * Detach all meetings from a deleted meeting type.
+	 *
+	 * @throws \OCP\DB\Exception
+	 */
+	public function clearTypeId(int $typeId): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->update($this->getTableName())
+			->set('type_id', $qb->createNamedParameter(null, IQueryBuilder::PARAM_NULL))
+			->where($qb->expr()->eq('type_id', $qb->createNamedParameter($typeId, IQueryBuilder::PARAM_INT)));
+		$qb->executeStatement();
+	}
+
+	/**
 	 * @throws \OCP\AppFramework\Db\DoesNotExistException
 	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
 	 * @throws \OCP\DB\Exception

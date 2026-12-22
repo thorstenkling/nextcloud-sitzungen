@@ -11,7 +11,8 @@ import NcDateTimePicker from '@nextcloud/vue/components/NcDateTimePicker'
 import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
-import { createMeeting, errorMessage, toApiDateTime } from './api'
+import { createMeeting, errorMessage, fetchMeetingTypes, toApiDateTime } from './api'
+import type { MeetingType } from './api'
 import { filterMeetings, loadMeetings, meetings, meetingsError } from './store'
 
 const router = useRouter()
@@ -29,14 +30,26 @@ const approvedMeetings = computed(() => filterMeetings(meetings.value, 'approved
 const createDialogOpen = ref(false)
 const newTitle = ref('')
 const newStartDate = ref<Date | null>(null)
+const newTypeId = ref<number | null>(null)
+const meetingTypes = ref<MeetingType[]>([])
 const creating = ref(false)
 const createError = ref<string | null>(null)
+
+const selectedType = computed(() => meetingTypes.value.find((t) => t.id === newTypeId.value) ?? null)
 
 function openCreateDialog() {
 	createError.value = null
 	newTitle.value = ''
 	newStartDate.value = null
+	newTypeId.value = null
 	createDialogOpen.value = true
+	fetchMeetingTypes()
+		.then((types) => {
+			meetingTypes.value = types
+		})
+		.catch(() => {
+			meetingTypes.value = []
+		})
 }
 
 async function submitCreate() {
@@ -47,7 +60,7 @@ async function submitCreate() {
 	}
 	creating.value = true
 	try {
-		const meeting = await createMeeting(newTitle.value.trim(), toApiDateTime(newStartDate.value))
+		const meeting = await createMeeting(newTitle.value.trim(), toApiDateTime(newStartDate.value), newTypeId.value)
 		createDialogOpen.value = false
 		await loadMeetings()
 		router.push({ name: 'meeting', params: { id: meeting.id } })
@@ -134,6 +147,20 @@ onMounted(loadMeetings)
 						:disabled="creating"
 						placeholder="Datum und Uhrzeit wählen" />
 				</label>
+				<label v-if="meetingTypes.length" class="select-label">
+					Typ (optional)
+					<select v-model="newTypeId" class="user-select" :disabled="creating">
+						<option :value="null">
+							– kein Typ –
+						</option>
+						<option v-for="t in meetingTypes" :key="t.id" :value="t.id">
+							{{ t.name }}
+						</option>
+					</select>
+				</label>
+				<p v-if="selectedType" class="type-hint">
+					{{ selectedType.items.length }} Standard-Tagesordnungspunkt(e) werden übernommen<span v-if="selectedType.defaultLocation">, Ort: {{ selectedType.defaultLocation }}</span>.
+				</p>
 				<NcButton
 					variant="primary"
 					type="submit"
@@ -168,6 +195,31 @@ onMounted(loadMeetings)
 	flex-direction: column;
 	gap: 12px;
 	min-width: 300px;
+}
+
+.select-label {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	font-weight: 500;
+}
+
+.user-select {
+	padding: 6px 10px;
+	border: 1px solid var(--color-border-dark);
+	border-radius: var(--border-radius-large);
+	background: var(--color-main-background);
+	color: var(--color-main-text);
+	font-size: 14px;
+	/* reset Nextcloud core server.css global select width */
+	width: auto;
+	min-height: 0;
+}
+
+.type-hint {
+	margin: 0;
+	font-size: 12px;
+	color: var(--color-text-maxcontrast);
 }
 
 .datetime-label {

@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace OCA\Sitzungen\Service;
 
 use OCA\Sitzungen\AppInfo\Application;
+use OCA\Sitzungen\Db\AgendaItem;
 use OCA\Sitzungen\Db\AgendaItemMapper;
 use OCA\Sitzungen\Db\AuditLog;
 use OCA\Sitzungen\Db\Meeting;
 use OCA\Sitzungen\Db\MeetingMapper;
+use OCA\Sitzungen\Db\MeetingTypeMapper;
+use OCA\Sitzungen\Db\TypeItemMapper;
 use OCA\Sitzungen\Db\ParticipantMapper;
 use OCA\Sitzungen\Db\ProtocolEntryMapper;
 use OCA\Sitzungen\Exception\ConflictException;
@@ -30,6 +33,8 @@ class MeetingService {
 		private IUserManager $userManager,
 		private IManager $notificationManager,
 		private ProtocolPdfService $protocolPdfService,
+		private MeetingTypeMapper $meetingTypeMapper,
+		private TypeItemMapper $typeItemMapper,
 	) {
 	}
 
@@ -45,10 +50,20 @@ class MeetingService {
 
 	/**
 	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
+	 * @throws \InvalidArgumentException if the meeting type does not exist
 	 * @throws \OCP\DB\Exception
 	 */
-	public function createMeeting(string $title, \DateTime $startDate, ?\DateTime $endDate): Meeting {
+	public function createMeeting(string $title, \DateTime $startDate, ?\DateTime $endDate, ?int $typeId = null): Meeting {
 		$userId = $this->roleService->requireBoardMember();
+
+		$type = null;
+		if ($typeId !== null) {
+			try {
+				$type = $this->meetingTypeMapper->findById($typeId);
+			} catch (DoesNotExistException) {
+				throw new \InvalidArgumentException('Unknown meeting type');
+			}
+		}
 
 		$now = new \DateTime('now');
 		$meeting = new Meeting();
@@ -62,8 +77,31 @@ class MeetingService {
 		$meeting->setCreatedBy($userId);
 		$meeting->setCreatedAt($now);
 		$meeting->setUpdatedAt($now);
+		if ($type !== null) {
+			$meeting->setTypeId($type->getId());
+			if ($type->getDefaultLocation() !== null && trim($type->getDefaultLocation()) !== '') {
+				$meeting->setLocation($type->getDefaultLocation());
+			}
+		}
 
-		return $this->meetingMapper->insert($meeting);
+		$meeting = $this->meetingMapper->insert($meeting);
+
+		// prepopulate the agenda with the type's default items
+		if ($type !== null) {
+			$position = 0;
+			foreach ($this->typeItemMapper->findByTypeId($type->getId()) as $defaultItem) {
+				$item = new AgendaItem();
+				$item->setMeetingId($meeting->getId());
+				$item->setTitle($defaultItem->getTitle());
+				$item->setPosition($position++);
+				$item->setCreatedBy($userId);
+				$item->setCreatedAt($now);
+				$item->setUpdatedAt($now);
+				$this->agendaItemMapper->insert($item);
+			}
+		}
+
+		return $meeting;
 	}
 
 	/**

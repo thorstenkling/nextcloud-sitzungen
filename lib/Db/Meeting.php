@@ -27,6 +27,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setLocation(?string $location)
  * @method ?string getChair()
  * @method void setChair(?string $chair)
+ * @method ?int getTypeId()
+ * @method void setTypeId(?int $typeId)
  * @method ?\DateTime getStartedAt()
  * @method void setStartedAt(?\DateTime $startedAt)
  * @method ?\DateTime getEndedAt()
@@ -83,6 +85,9 @@ class Meeting extends Entity implements \JsonSerializable {
 	/** @var ?string */
 	protected $chair = null;
 
+	/** @var ?int */
+	protected $typeId = null;
+
 	/** @var ?\DateTime */
 	protected $startedAt = null;
 
@@ -109,6 +114,7 @@ class Meeting extends Entity implements \JsonSerializable {
 		$this->addType('minuteTaker', 'string');
 		$this->addType('location', 'string');
 		$this->addType('chair', 'string');
+		$this->addType('typeId', 'int');
 		$this->addType('startedAt', 'datetime');
 		$this->addType('endedAt', 'datetime');
 		$this->addType('createdBy', 'string');
@@ -130,6 +136,7 @@ class Meeting extends Entity implements \JsonSerializable {
 			'minuteTaker' => $this->getMinuteTaker(),
 			'location' => $this->getLocation(),
 			'chair' => $this->getChair(),
+			'typeId' => $this->getTypeId(),
 			'startedAt' => $this->getStartedAt()?->format(\DateTime::ATOM),
 			'endedAt' => $this->getEndedAt()?->format(\DateTime::ATOM),
 			'createdBy' => $this->getCreatedBy(),

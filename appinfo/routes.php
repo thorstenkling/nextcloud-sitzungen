@@ -35,5 +35,16 @@ return [
 		['name' => 'todo#show', 'url' => '/api/v1/todos/{id}', 'verb' => 'GET', 'requirements' => ['id' => '\d+']],
 		['name' => 'todo#update', 'url' => '/api/v1/todos/{id}', 'verb' => 'PUT', 'requirements' => ['id' => '\d+']],
 		['name' => 'todo#destroy', 'url' => '/api/v1/todos/{id}', 'verb' => 'DELETE', 'requirements' => ['id' => '\d+']],
+		['name' => 'settings#index', 'url' => '/api/v1/settings', 'verb' => 'GET'],
+		['name' => 'settings#update', 'url' => '/api/v1/settings', 'verb' => 'PUT'],
+		['name' => 'settings#typeCreate', 'url' => '/api/v1/settings/types', 'verb' => 'POST'],
+		['name' => 'settings#typeUpdate', 'url' => '/api/v1/settings/types/{id}', 'verb' => 'PUT', 'requirements' => ['id' => '\d+']],
+		['name' => 'settings#typeDestroy', 'url' => '/api/v1/settings/types/{id}', 'verb' => 'DELETE', 'requirements' => ['id' => '\d+']],
+		['name' => 'settings#typeReorder', 'url' => '/api/v1/settings/types/order', 'verb' => 'PUT'],
+		['name' => 'settings#itemCreate', 'url' => '/api/v1/settings/types/{id}/items', 'verb' => 'POST', 'requirements' => ['id' => '\d+']],
+		['name' => 'settings#itemDestroy', 'url' => '/api/v1/settings/items/{id}', 'verb' => 'DELETE', 'requirements' => ['id' => '\d+']],
+		['name' => 'settings#itemReorder', 'url' => '/api/v1/settings/types/{id}/items/order', 'verb' => 'PUT', 'requirements' => ['id' => '\d+']],
+		['name' => 'meeting_type#index', 'url' => '/api/v1/meeting-types', 'verb' => 'GET'],
+
 	],
 ];

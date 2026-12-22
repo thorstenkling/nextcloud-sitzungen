@@ -1,0 +1,149 @@
+<?php
+
+declare(strict_types=1);
+
+namespace OCA\Sitzungen\Controller;
+
+use OCA\Sitzungen\Service\SettingsService;
+use OCP\AppFramework\Controller;
+use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\AppFramework\Http;
+use OCP\AppFramework\Http\DataResponse;
+use OCP\IRequest;
+
+/**
+ * Admin-only configuration endpoints. Without #[NoAdminRequired] the
+ * framework requires an admin account; CSRF protection stays enabled
+ * (the settings UI sends the request token via @nextcloud/axios).
+ */
+class SettingsController extends Controller {
+	public function __construct(
+		string $appName,
+		IRequest $request,
+		private SettingsService $settingsService,
+	) {
+		parent::__construct($appName, $request);
+	}
+
+	/**
+	 * All settings: board groups, PDF folder, all groups and meeting types.
+	 *
+	 * @return DataResponse<Http::STATUS_OK, array<string, mixed>, array{}>
+	 */
+	public function index(): DataResponse {
+		return new DataResponse($this->settingsService->getSettings());
+	}
+
+	/**
+	 * Save the scalar settings (board groups, PDF folder).
+	 *
+	 * @param string $chairGroup
+	 * @param string $memberGroup
+	 * @param string $pdfFolder
+	 * @return DataResponse<Http::STATUS_OK, array<string, mixed>, array{}>|DataResponse<Http::STATUS_BAD_REQUEST, array{message: string}, array{}>
+	 */
+	public function update(string $chairGroup, string $memberGroup, string $pdfFolder): DataResponse {
+		try {
+			return new DataResponse($this->settingsService->saveScalars($chairGroup, $memberGroup, $pdfFolder));
+		} catch (\InvalidArgumentException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		}
+	}
+
+	/**
+	 * @param string $name
+	 * @param ?string $defaultLocation
+	 * @return DataResponse<Http::STATUS_CREATED, array<string, mixed>, array{}>|DataResponse<Http::STATUS_BAD_REQUEST, array{message: string}, array{}>
+	 */
+	public function typeCreate(string $name, ?string $defaultLocation = null): DataResponse {
+		try {
+			return new DataResponse($this->settingsService->createType($name, $defaultLocation), Http::STATUS_CREATED);
+		} catch (\InvalidArgumentException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		}
+	}
+
+	/**
+	 * @param int $id
+	 * @param string $name
+	 * @param ?string $defaultLocation
+	 * @return DataResponse<Http::STATUS_OK, array<string, mixed>, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{message: string}, array{}>
+	 */
+	public function typeUpdate(int $id, string $name, ?string $defaultLocation = null): DataResponse {
+		try {
+			return new DataResponse($this->settingsService->updateType($id, $name, $defaultLocation));
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Type not found'], Http::STATUS_NOT_FOUND);
+		} catch (\InvalidArgumentException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		}
+	}
+
+	/**
+	 * @param int $id
+	 * @return DataResponse<Http::STATUS_OK, array{}, array{}>|DataResponse<Http::STATUS_NOT_FOUND, array{message: string}, array{}>
+	 */
+	public function typeDestroy(int $id): DataResponse {
+		try {
+			$this->settingsService->deleteType($id);
+			return new DataResponse([]);
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Type not found'], Http::STATUS_NOT_FOUND);
+		}
+	}
+
+	/**
+	 * @param int[] $ids
+	 * @return DataResponse<Http::STATUS_OK, array<int, array<string, mixed>>, array{}>|DataResponse<Http::STATUS_BAD_REQUEST, array{message: string}, array{}>
+	 */
+	public function typeReorder(array $ids): DataResponse {
+		try {
+			return new DataResponse($this->settingsService->reorderTypes($ids));
+		} catch (\InvalidArgumentException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		}
+	}
+
+	/**
+	 * @param int $id type id
+	 * @param string $title
+	 * @return DataResponse<Http::STATUS_CREATED, array<string, mixed>, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{message: string}, array{}>
+	 */
+	public function itemCreate(int $id, string $title): DataResponse {
+		try {
+			return new DataResponse($this->settingsService->createItem($id, $title), Http::STATUS_CREATED);
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Type not found'], Http::STATUS_NOT_FOUND);
+		} catch (\InvalidArgumentException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		}
+	}
+
+	/**
+	 * @param int $id item id
+	 * @return DataResponse<Http::STATUS_OK, array{}, array{}>|DataResponse<Http::STATUS_NOT_FOUND, array{message: string}, array{}>
+	 */
+	public function itemDestroy(int $id): DataResponse {
+		try {
+			$this->settingsService->deleteItem($id);
+			return new DataResponse([]);
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Item not found'], Http::STATUS_NOT_FOUND);
+		}
+	}
+
+	/**
+	 * @param int $id type id
+	 * @param int[] $ids
+	 * @return DataResponse<Http::STATUS_OK, array<int, array<string, mixed>>, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{message: string}, array{}>
+	 */
+	public function itemReorder(int $id, array $ids): DataResponse {
+		try {
+			return new DataResponse($this->settingsService->reorderItems($id, $ids));
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Type not found'], Http::STATUS_NOT_FOUND);
+		} catch (\InvalidArgumentException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		}
+	}
+}

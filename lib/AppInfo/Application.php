@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OCA\Sitzungen\AppInfo;
 
 use OCA\Sitzungen\Notification\Notifier;
+use OCA\Sitzungen\Service\ProtocolPdfService;
 use OCA\Sitzungen\Service\RoleService;
 use OCP\AppFramework\App;
 use OCP\AppFramework\Bootstrap\IBootContext;
@@ -32,6 +33,9 @@ class Application extends App implements IBootstrap {
 			}
 			if (!$appConfig->hasKey(self::APP_ID, RoleService::CONFIG_MEMBER_GROUP)) {
 				$appConfig->setValueString(self::APP_ID, RoleService::CONFIG_MEMBER_GROUP, RoleService::DEFAULT_MEMBER_GROUP);
+			}
+			if (!$appConfig->hasKey(self::APP_ID, ProtocolPdfService::CONFIG_PDF_FOLDER)) {
+				$appConfig->setValueString(self::APP_ID, ProtocolPdfService::CONFIG_PDF_FOLDER, ProtocolPdfService::FOLDER_NAME);
 			}
 		});
 	}

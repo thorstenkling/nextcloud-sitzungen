@@ -15,6 +15,7 @@ export interface Meeting {
 	minuteTaker: string | null
 	location: string | null
 	chair: string | null
+	typeId: number | null
 	startedAt: string | null
 	endedAt: string | null
 	createdBy: string
@@ -55,6 +56,34 @@ export interface ChairGroupUser {
 	displayName: string
 }
 
+export interface TypeItem {
+	id: number
+	typeId: number
+	title: string
+	position: number
+}
+
+export interface MeetingType {
+	id: number
+	name: string
+	defaultLocation: string | null
+	position: number
+	items: TypeItem[]
+}
+
+export interface SettingsGroup {
+	id: string
+	displayName: string
+}
+
+export interface Settings {
+	chairGroup: string
+	memberGroup: string
+	pdfFolder: string
+	groups: SettingsGroup[]
+	types: MeetingType[]
+}
+
 export interface MeetingDetails {
 	meeting: Meeting
 	items: AgendaItem[]
@@ -90,8 +119,8 @@ export async function fetchMeetings(): Promise<Meeting[]> {
 	return data
 }
 
-export async function createMeeting(title: string, startDate: string): Promise<Meeting> {
-	const { data } = await axios.post(apiUrl('/meetings'), { title, startDate })
+export async function createMeeting(title: string, startDate: string, typeId?: number | null): Promise<Meeting> {
+	const { data } = await axios.post(apiUrl('/meetings'), { title, startDate, typeId: typeId ?? null })
 	return data
 }
 
@@ -162,4 +191,52 @@ export function toApiDateTime(date: Date): string {
 	const pad = (n: number) => String(n).padStart(2, '0')
 	return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`
 		+ ` ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`
+}
+
+export async function fetchSettings(): Promise<Settings> {
+	const { data } = await axios.get(apiUrl('/settings'))
+	return data
+}
+
+export async function saveSettings(chairGroup: string, memberGroup: string, pdfFolder: string): Promise<Settings> {
+	const { data } = await axios.put(apiUrl('/settings'), { chairGroup, memberGroup, pdfFolder })
+	return data
+}
+
+export async function fetchMeetingTypes(): Promise<MeetingType[]> {
+	const { data } = await axios.get(apiUrl('/meeting-types'))
+	return data
+}
+
+export async function createType(name: string, defaultLocation: string | null): Promise<MeetingType> {
+	const { data } = await axios.post(apiUrl('/settings/types'), { name, defaultLocation })
+	return data
+}
+
+export async function updateType(id: number, name: string, defaultLocation: string | null): Promise<MeetingType> {
+	const { data } = await axios.put(apiUrl(`/settings/types/${id}`), { name, defaultLocation })
+	return data
+}
+
+export async function deleteType(id: number): Promise<void> {
+	await axios.delete(apiUrl(`/settings/types/${id}`))
+}
+
+export async function reorderTypes(ids: number[]): Promise<MeetingType[]> {
+	const { data } = await axios.put(apiUrl('/settings/types/order'), { ids })
+	return data
+}
+
+export async function createTypeItem(typeId: number, title: string): Promise<TypeItem> {
+	const { data } = await axios.post(apiUrl(`/settings/types/${typeId}/items`), { title })
+	return data
+}
+
+export async function deleteTypeItem(id: number): Promise<void> {
+	await axios.delete(apiUrl(`/settings/items/${id}`))
+}
+
+export async function reorderTypeItems(typeId: number, ids: number[]): Promise<TypeItem[]> {
+	const { data } = await axios.put(apiUrl(`/settings/types/${typeId}/items/order`), { ids })
+	return data
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OCA\Sitzungen\Service;
 
 use Dompdf\Dompdf;
+use OCA\Sitzungen\AppInfo\Application;
 use OCA\Sitzungen\Db\AgendaItem;
 use OCA\Sitzungen\Db\AgendaItemMapper;
 use OCA\Sitzungen\Db\Meeting;
@@ -16,24 +17,28 @@ use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
 use OCP\Files\NotFoundException;
+use OCP\IAppConfig;
 
 /**
  * Renders a meeting protocol as PDF and stores it in the user's files.
  */
 class ProtocolPdfService {
 	public const FOLDER_NAME = 'Protokolle';
+	public const CONFIG_PDF_FOLDER = 'sitzungen_pdf_folder';
 
 	public function __construct(
 		private AgendaItemMapper $agendaItemMapper,
 		private ProtocolEntryMapper $protocolEntryMapper,
 		private ParticipantMapper $participantMapper,
 		private IRootFolder $rootFolder,
+		private IAppConfig $appConfig,
 	) {
 	}
 
 	/**
 	 * Generates the protocol PDF of the given meeting and stores it in
-	 * /Protokolle/protokoll-<meetingId>.pdf of the given user's files.
+	 * <configured folder>/protokoll-<meetingId>.pdf of the given user's files
+	 * (default folder: /Protokolle).
 	 *
 	 * @return string the stored file path, relative to the user's files
 	 * @throws \OCP\DB\Exception
@@ -113,15 +118,23 @@ class ProtocolPdfService {
 	 * @throws \OCP\Files\NotPermittedException
 	 */
 	private function store(string $userId, int $meetingId, string $pdf): string {
-		$userFolder = $this->rootFolder->getUserFolder($userId);
+		$folderName = $this->folderName();
+		$folder = $this->rootFolder->getUserFolder($userId);
 
-		try {
-			$folder = $userFolder->get(self::FOLDER_NAME);
-			if (!$folder instanceof Folder) {
-				throw new \RuntimeException(self::FOLDER_NAME . ' exists but is not a folder');
+		// the configured folder may be a nested path, create it segment by segment
+		foreach (explode('/', $folderName) as $segment) {
+			if ($segment === '') {
+				continue;
 			}
-		} catch (NotFoundException) {
-			$folder = $userFolder->newFolder(self::FOLDER_NAME);
+			try {
+				$next = $folder->get($segment);
+				if (!$next instanceof Folder) {
+					throw new \RuntimeException($segment . ' exists but is not a folder');
+				}
+				$folder = $next;
+			} catch (NotFoundException) {
+				$folder = $folder->newFolder($segment);
+			}
 		}
 
 		$filename = 'protokoll-' . $meetingId . '.pdf';
@@ -135,6 +148,20 @@ class ProtocolPdfService {
 			$folder->newFile($filename, $pdf);
 		}
 
-		return '/' . self::FOLDER_NAME . '/' . $filename;
+		return '/' . $folderName . '/' . $filename;
+	}
+
+	/**
+	 * Configured PDF destination folder (relative to the user's files),
+	 * falls back to the default when unset or empty.
+	 */
+	private function folderName(): string {
+		$configured = trim($this->appConfig->getValueString(
+			Application::APP_ID,
+			self::CONFIG_PDF_FOLDER,
+			self::FOLDER_NAME,
+		));
+
+		return $configured !== '' ? trim($configured, '/') : self::FOLDER_NAME;
 	}
 }
