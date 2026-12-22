@@ -8,21 +8,25 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import {
 	addAgendaItem,
+	addParticipant,
 	deleteAgendaItem,
 	deleteMeeting,
 	endMeeting,
 	errorMessage,
 	fetchChairGroupUsers,
+	fetchMemberGroupUsers,
 	fetchMeeting,
 	finalizeAgenda,
+	removeParticipant,
 	reorderAgendaItems,
+	sendAgenda,
 	setChair,
 	setLocation,
 	setMinuteTaker,
 	startMeeting,
 	updateAgendaItem,
 } from '../api'
-import type { AgendaItem, ChairGroupUser, MeetingDetails } from '../api'
+import type { AgendaItem, ChairGroupUser, MemberGroupUser, MeetingDetails, Participant } from '../api'
 import { loadMeetings, meetingGroup } from '../store'
 
 const route = useRoute()
@@ -38,6 +42,7 @@ const busy = ref<string | null>(null)
 // optimistically, then persists the new order to the server).
 const items = ref<AgendaItem[]>([])
 const chairGroupUsers = ref<ChairGroupUser[]>([])
+const memberGroupUsers = ref<MemberGroupUser[]>([])
 
 const newItemTitle = ref('')
 const newItemInput = ref<HTMLInputElement | null>(null)
@@ -52,12 +57,6 @@ const statusLabels: Record<string, string> = {
 	planned: 'Geplant',
 	active: 'Laufend',
 	ended: 'Beendet',
-}
-
-const protocolStatusLabels: Record<string, string> = {
-	draft: 'Entwurf',
-	pending_approval: 'Zur Genehmigung',
-	approved: 'Genehmigt',
 }
 
 const groupLabels: Record<string, string> = {
@@ -81,6 +80,25 @@ const dateTimeFormat: Intl.DateTimeFormatOptions = {
 
 const isChair = computed(() => details.value?.permissions.isChair ?? false)
 
+const isPlanned = computed(() => details.value?.meeting.status === 'planned')
+
+// Once the agenda is finalized (Tagesordnung finalisieren) it is read-only
+const agendaReadOnly = computed(() => details.value?.meeting.agendaFinalized ?? false)
+
+// Attendance rows: one per member of the configured member group
+const attendanceByUser = computed(() => {
+	const map = new Map<string, Participant>()
+	for (const p of details.value?.participants ?? []) {
+		map.set(p.userId, p)
+	}
+	return map
+})
+
+const attendanceRows = computed(() => memberGroupUsers.value.map((user) => ({
+	user,
+	participant: attendanceByUser.value.get(user.userId) ?? null,
+})))
+
 const groupRoute = computed(() => {
 	const m = details.value?.meeting
 	return { name: m ? meetingGroup(m) : 'planned' }
@@ -89,20 +107,6 @@ const groupRoute = computed(() => {
 const groupLabel = computed(() => {
 	const m = details.value?.meeting
 	return groupLabels[m ? meetingGroup(m) : 'planned']
-})
-
-const agendaStatusLabel = computed(() => {
-	const m = details.value?.meeting
-	if (!m) {
-		return ''
-	}
-	if (m.agendaApproved) {
-		return 'Genehmigt'
-	}
-	if (m.agendaFinalized) {
-		return 'Finalisiert'
-	}
-	return 'Entwurf'
 })
 
 function userDisplay(userId: string | null): string {
@@ -124,6 +128,9 @@ function optionsFor(current: string | null): ChairGroupUser[] {
 }
 
 function canDelete(item: AgendaItem): boolean {
+	if (agendaReadOnly.value) {
+		return false
+	}
 	return isChair.value || item.createdBy === details.value?.permissions.userId
 }
 
@@ -214,6 +221,26 @@ async function loadChairGroupUsers() {
 	}
 }
 
+async function loadMemberGroupUsers() {
+	try {
+		memberGroupUsers.value = await fetchMemberGroupUsers()
+	} catch (e) {
+		actionError.value = errorMessage(e)
+	}
+}
+
+// Toggle the "anwesend" checkbox of a member-group user: checking adds an
+// attendance row (server timestamps it), unchecking removes it.
+async function toggleAttendance(user: MemberGroupUser) {
+	if (busy.value !== null) {
+		return
+	}
+	const existing = attendanceByUser.value.get(user.userId)
+	await runAction('attendance', () => (existing
+		? removeParticipant(existing.id)
+		: addParticipant(meetingId(), user.userId)))
+}
+
 async function runAction(key: string, fn: () => Promise<unknown>) {
 	actionError.value = null
 	busy.value = key
@@ -277,7 +304,7 @@ async function onMinuteTakerChange(event: Event) {
 }
 
 function armDrag(item: AgendaItem) {
-	if (isChair.value) {
+	if (isChair.value && !agendaReadOnly.value) {
 		dragArmed.value = item.id
 	}
 }
@@ -327,7 +354,7 @@ async function onDrop(event: DragEvent, index: number) {
 
 async function init() {
 	await load()
-	await loadChairGroupUsers()
+	await Promise.all([loadChairGroupUsers(), loadMemberGroupUsers()])
 }
 
 onMounted(init)
@@ -338,7 +365,7 @@ watch(() => route.params.id, async () => {
 
 <template>
 	<div class="meeting-detail">
-		<nav class="breadcrumb" aria-label="Brotkrumen">
+		<nav class="detail-breadcrumb" aria-label="Brotkrumen">
 			<RouterLink :to="groupRoute">
 				← {{ groupLabel }}
 			</RouterLink>
@@ -352,7 +379,7 @@ watch(() => route.params.id, async () => {
 			{{ error }}
 		</NcNoteCard>
 
-		<div v-if="loading" class="loading">
+		<div v-if="loading" class="detail-loading">
 			<NcLoadingIcon :size="32" />
 			Sitzung wird geladen …
 		</div>
@@ -363,9 +390,9 @@ watch(() => route.params.id, async () => {
 					<template v-if="isChair">
 						<NcButton
 							variant="primary"
-							:disabled="busy !== null || details.meeting.agendaFinalized"
-							@click="runAction('finalize', () => finalizeAgenda(meetingId()))">
-							Tagesordnung finalisieren
+							:disabled="busy !== null || details.meeting.agendaSentAt !== null"
+							@click="runAction('sendAgenda', () => sendAgenda(meetingId()))">
+							Tagesordnung verschicken
 						</NcButton>
 						<NcButton
 							variant="primary"
@@ -425,54 +452,6 @@ watch(() => route.params.id, async () => {
 					</dd>
 					<dt>Status der Sitzung</dt>
 					<dd>{{ statusLabels[details.meeting.status] ?? details.meeting.status }}</dd>
-					<dt>Status der Tagesordnung</dt>
-					<dd>{{ agendaStatusLabel }}</dd>
-					<dt>Status des Protokolls</dt>
-					<dd>{{ protocolStatusLabels[details.meeting.protocolStatus] ?? details.meeting.protocolStatus }}</dd>
-					<dt>Leitung der Sitzung</dt>
-					<dd>
-						<select
-							v-if="isChair"
-							class="user-select"
-							:value="details.meeting.chair ?? ''"
-							:disabled="busy !== null"
-							@change="onChairChange">
-							<option value="" disabled>
-								– nicht gesetzt –
-							</option>
-							<option
-								v-for="u in optionsFor(details.meeting.chair)"
-								:key="u.userId"
-								:value="u.userId">
-								{{ u.displayName }}
-							</option>
-						</select>
-						<template v-else>
-							{{ userDisplay(details.meeting.chair) }}
-						</template>
-					</dd>
-					<dt>Schriftführer</dt>
-					<dd>
-						<select
-							v-if="isChair"
-							class="user-select"
-							:value="details.meeting.minuteTaker ?? ''"
-							:disabled="busy !== null"
-							@change="onMinuteTakerChange">
-							<option value="" disabled>
-								– nicht gesetzt –
-							</option>
-							<option
-								v-for="u in optionsFor(details.meeting.minuteTaker)"
-								:key="u.userId"
-								:value="u.userId">
-								{{ u.displayName }}
-							</option>
-						</select>
-						<template v-else>
-							{{ userDisplay(details.meeting.minuteTaker) }}
-						</template>
-					</dd>
 					<dt>Erstellt von</dt>
 					<dd>
 						{{ userDisplay(details.meeting.createdBy) }} am
@@ -486,8 +465,109 @@ watch(() => route.params.id, async () => {
 
 			<section class="detail-section">
 				<h3 class="section-title">
-					Tagesordnung
+					{{ isPlanned ? 'Tagesordnung' : 'Protokoll' }}
 				</h3>
+
+				<template v-if="!isPlanned">
+					<div class="detail-sub">
+						<dl class="fields">
+							<dt>Start der Sitzung am</dt>
+							<dd>
+								<NcDateTime
+									v-if="details.meeting.startedAt"
+									:timestamp="new Date(details.meeting.startedAt)"
+									:relative-time="false"
+									:format="dateTimeFormat" />
+								<template v-else>
+									–
+								</template>
+							</dd>
+							<dt>Leitung der Sitzung</dt>
+							<dd>
+								<select
+									v-if="isChair"
+									class="user-select"
+									:value="details.meeting.chair ?? ''"
+									:disabled="busy !== null"
+									@change="onChairChange">
+									<option value="" disabled>
+										– nicht gesetzt –
+									</option>
+									<option
+										v-for="u in optionsFor(details.meeting.chair)"
+										:key="u.userId"
+										:value="u.userId">
+										{{ u.displayName }}
+									</option>
+								</select>
+								<template v-else>
+									{{ userDisplay(details.meeting.chair) }}
+								</template>
+							</dd>
+							<dt>Schriftführer</dt>
+							<dd>
+								<select
+									v-if="isChair"
+									class="user-select"
+									:value="details.meeting.minuteTaker ?? ''"
+									:disabled="busy !== null"
+									@change="onMinuteTakerChange">
+									<option value="" disabled>
+										– nicht gesetzt –
+									</option>
+									<option
+										v-for="u in optionsFor(details.meeting.minuteTaker)"
+										:key="u.userId"
+										:value="u.userId">
+										{{ u.displayName }}
+									</option>
+								</select>
+								<template v-else>
+									{{ userDisplay(details.meeting.minuteTaker) }}
+								</template>
+							</dd>
+						</dl>
+					</div>
+
+					<div class="detail-sub">
+						<h4 class="detail-sub-title">
+							Anwesenheit
+						</h4>
+						<table class="attendance-table">
+							<thead>
+								<tr>
+									<th>Teilnehmer</th>
+									<th>anwesend</th>
+								</tr>
+							</thead>
+							<tbody>
+								<tr v-for="row in attendanceRows" :key="row.user.userId">
+									<td>{{ row.user.displayName }}</td>
+									<td>
+										<div class="attendance-cell">
+											<input
+												type="checkbox"
+												class="attendance-checkbox"
+												:checked="row.participant !== null"
+												:disabled="busy !== null"
+												:aria-label="`Anwesenheit von ${row.user.displayName}`"
+												@change="toggleAttendance(row.user)">
+											<NcDateTime
+												v-if="row.participant"
+												:timestamp="new Date(row.participant.participantTimestamp)"
+												:relative-time="false"
+												:format="dateTimeFormat" />
+										</div>
+									</td>
+								</tr>
+							</tbody>
+						</table>
+					</div>
+				</template>
+
+				<h4 v-if="!isPlanned" class="detail-sub-title">
+					Tagesordnungspunkte
+				</h4>
 				<ul class="agenda-list">
 					<li
 						v-for="(item, index) in items"
@@ -497,7 +577,7 @@ watch(() => route.params.id, async () => {
 							dragging: dragIndex === index,
 							'drag-over': overIndex === index && dragIndex !== null && dragIndex !== index,
 						}"
-						:draggable="isChair && dragArmed === item.id"
+						:draggable="isChair && !agendaReadOnly && dragArmed === item.id"
 						@dragstart="onDragStart($event, index)"
 						@dragover="onDragOver($event, index)"
 						@drop="onDrop($event, index)"
@@ -526,7 +606,7 @@ watch(() => route.params.id, async () => {
 							</template>
 						</span>
 						<button
-							v-if="isChair"
+							v-if="isChair && !agendaReadOnly"
 							type="button"
 							class="icon-btn drag-handle"
 							:title="`Tagesordnungspunkt ${index + 1} verschieben`"
@@ -573,7 +653,7 @@ watch(() => route.params.id, async () => {
 							</svg>
 						</button>
 					</li>
-					<li class="new-item-wrapper">
+					<li v-if="!agendaReadOnly" class="new-item-wrapper">
 						<div class="agenda-row new-item-row">
 							<span class="pos">{{ items.length + 1 }}</span>
 							<input
@@ -601,24 +681,21 @@ watch(() => route.params.id, async () => {
 						</button>
 					</li>
 				</ul>
-			</section>
 
-			<section class="detail-section">
-				<h3 class="section-title">
-					Teilnehmer
-				</h3>
-				<p class="placeholder">
-					Dieser Abschnitt wird in einem späteren Schritt implementiert.
-				</p>
-			</section>
-
-			<section class="detail-section">
-				<h3 class="section-title">
-					Protokoll
-				</h3>
-				<p class="placeholder">
-					Dieser Abschnitt wird in einem späteren Schritt implementiert.
-				</p>
+				<template v-if="!isPlanned">
+					<div class="detail-sub finalize-block">
+						<p v-if="agendaReadOnly" class="readonly-note">
+							Die Tagesordnung ist finalisiert und schreibgeschützt.
+						</p>
+						<NcButton
+							v-else-if="isChair"
+							variant="primary"
+							:disabled="busy !== null"
+							@click="runAction('finalize', () => finalizeAgenda(meetingId()))">
+							Tagesordnung finalisieren
+						</NcButton>
+					</div>
+				</template>
 			</section>
 		</template>
 
@@ -651,9 +728,12 @@ watch(() => route.params.id, async () => {
 	/* top padding clears the sidebar toggle button floating over the content */
 	padding: 52px 20px 24px;
 	max-width: 900px;
+	/* uniform content font size; only the meeting title and the section
+	   name are larger (see .meeting-title / .section-title) */
+	font-size: 14px;
 }
 
-.breadcrumb {
+.detail-breadcrumb {
 	display: flex;
 	align-items: center;
 	gap: 8px;
@@ -661,12 +741,12 @@ watch(() => route.params.id, async () => {
 	font-size: 14px;
 }
 
-.breadcrumb a {
+.detail-breadcrumb a {
 	color: var(--color-primary);
 	text-decoration: none;
 }
 
-.breadcrumb a:hover {
+.detail-breadcrumb a:hover {
 	text-decoration: underline;
 }
 
@@ -675,7 +755,7 @@ watch(() => route.params.id, async () => {
 	color: var(--color-text-maxcontrast);
 }
 
-.loading {
+.detail-loading {
 	display: flex;
 	align-items: center;
 	gap: 8px;
@@ -806,7 +886,6 @@ watch(() => route.params.id, async () => {
 	flex-shrink: 0;
 	min-width: 22px;
 	text-align: right;
-	font-size: 13px;
 	color: var(--color-text-maxcontrast);
 }
 
@@ -839,7 +918,6 @@ watch(() => route.params.id, async () => {
 	margin-right: auto;
 	white-space: nowrap;
 	color: var(--color-text-maxcontrast);
-	font-size: 12px;
 }
 
 .icon-btn {
@@ -921,7 +999,59 @@ watch(() => route.params.id, async () => {
 	cursor: default;
 }
 
-.placeholder {
+/* "detail-sub" instead of "sub-section": Nextcloud core server.css defines
+   a global .sub-section class with margin-inline-start: 27px, which would
+   indent all sub-section content */
+.detail-sub {
+	margin-bottom: 24px;
+}
+
+.detail-sub:last-child {
+	margin-bottom: 0;
+}
+
+.detail-sub-title {
+	margin: 0 0 10px;
+	font-size: 14px;
+	font-weight: bold;
+}
+
+.finalize-block {
+	margin-top: 16px;
+}
+
+.attendance-table {
+	border-collapse: collapse;
+	width: 100%;
+	max-width: 560px;
+}
+
+.attendance-table th,
+.attendance-table td {
+	text-align: left;
+	padding: 8px 12px;
+	border-bottom: 1px solid var(--color-border);
+}
+
+.attendance-table th {
+	color: var(--color-text-maxcontrast);
+}
+
+.attendance-cell {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.attendance-checkbox {
+	/* reset Nextcloud core server.css global input width/min-height */
+	width: auto;
+	min-height: 0;
+	margin: 0;
+	cursor: pointer;
+}
+
+.readonly-note {
 	color: var(--color-text-maxcontrast);
 	margin: 0;
 }

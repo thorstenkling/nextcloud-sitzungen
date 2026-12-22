@@ -6,7 +6,9 @@ namespace OCA\Sitzungen\Service;
 
 use OCA\Sitzungen\Db\AgendaItem;
 use OCA\Sitzungen\Db\AgendaItemMapper;
+use OCA\Sitzungen\Db\Meeting;
 use OCA\Sitzungen\Db\MeetingMapper;
+use OCA\Sitzungen\Exception\ConflictException;
 use OCA\Sitzungen\Exception\ForbiddenException;
 
 /**
@@ -22,6 +24,15 @@ class AgendaItemService {
 	}
 
 	/**
+	 * @throws ConflictException if the meeting's agenda is finalized (read-only)
+	 */
+	private function requireEditableAgenda(Meeting $meeting): void {
+		if ($meeting->getAgendaFinalized()) {
+			throw new ConflictException('The agenda is finalized and read-only');
+		}
+	}
+
+	/**
 	 * @throws ForbiddenException
 	 * @throws \OCP\AppFramework\Db\DoesNotExistException if the meeting does not exist
 	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
@@ -30,7 +41,8 @@ class AgendaItemService {
 	public function createItem(int $meetingId, string $title, ?int $position = null): AgendaItem {
 		$userId = $this->roleService->requireBoardMember();
 		// 404 if the meeting does not exist
-		$this->meetingMapper->findById($meetingId);
+		$meeting = $this->meetingMapper->findById($meetingId);
+		$this->requireEditableAgenda($meeting);
 
 		// without an explicit position the new item is appended at the end
 		if ($position === null) {
@@ -66,6 +78,7 @@ class AgendaItemService {
 		}
 
 		$item = $this->agendaItemMapper->findById($id);
+		$this->requireEditableAgenda($this->meetingMapper->findById($item->getMeetingId()));
 		$isChair = $this->roleService->isChair();
 
 		if ($position !== null && !$isChair) {
@@ -102,6 +115,7 @@ class AgendaItemService {
 		}
 
 		$item = $this->agendaItemMapper->findById($id);
+		$this->requireEditableAgenda($this->meetingMapper->findById($item->getMeetingId()));
 
 		if (!$this->roleService->isChair() && $item->getCreatedBy() !== $userId) {
 			throw new ForbiddenException('Only the item creator or the chair can delete this item');
@@ -126,7 +140,8 @@ class AgendaItemService {
 	public function reorder(int $meetingId, array $itemIds): array {
 		$this->roleService->requireChair();
 		// 404 if the meeting does not exist
-		$this->meetingMapper->findById($meetingId);
+		$meeting = $this->meetingMapper->findById($meetingId);
+		$this->requireEditableAgenda($meeting);
 
 		$itemIds = array_map('intval', $itemIds);
 		$items = $this->agendaItemMapper->findByMeetingId($meetingId);

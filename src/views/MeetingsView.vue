@@ -57,7 +57,7 @@ onMounted(loadMeetings)
 			{{ meetingsError }}
 		</NcNoteCard>
 
-		<div v-if="meetingsLoading" class="loading">
+		<div v-if="meetingsLoading" class="detail-loading">
 			<NcLoadingIcon :size="32" />
 			Sitzungen werden geladen …
 		</div>
@@ -103,7 +103,7 @@ onMounted(loadMeetings)
 	max-width: 800px;
 }
 
-.loading {
+.detail-loading {
 	display: flex;
 	align-items: center;
 	gap: 8px;

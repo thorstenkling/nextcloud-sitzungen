@@ -118,7 +118,24 @@ class RoleService {
 	 * @return array<int, array{userId: string, displayName: string}>
 	 */
 	public function getChairGroupMembers(): array {
-		$group = $this->groupManager->get($this->getChairGroupId());
+		return $this->getGroupMembers($this->getChairGroupId());
+	}
+
+	/**
+	 * Members of the configured member group (Vorstandsmitglieder) with
+	 * display names, for the attendance list (Anwesenheit).
+	 *
+	 * @return array<int, array{userId: string, displayName: string}>
+	 */
+	public function getMemberGroupMembers(): array {
+		return $this->getGroupMembers($this->getMemberGroupId());
+	}
+
+	/**
+	 * @return array<int, array{userId: string, displayName: string}>
+	 */
+	private function getGroupMembers(string $groupId): array {
+		$group = $this->groupManager->get($groupId);
 		if ($group === null) {
 			return [];
 		}

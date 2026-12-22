@@ -197,8 +197,45 @@ class MeetingService {
 	}
 
 	/**
-	 * Finalizes the agenda and notifies all board members about the
-	 * invitation.
+	 * Marks the agenda as sent (Tagesordnung verschicken) and notifies all
+	 * board members about the invitation. The agenda stays editable;
+	 * finalizeAgenda() makes it read-only.
+	 *
+	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
+	 * @throws \OCP\AppFramework\Db\DoesNotExistException
+	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
+	 * @throws \OCP\DB\Exception
+	 */
+	public function sendAgenda(int $id): Meeting {
+		$this->roleService->requireChair();
+
+		$meeting = $this->meetingMapper->findById($id);
+		$now = new \DateTime('now');
+		$meeting->setAgendaSentAt($now);
+		$meeting->setUpdatedAt($now);
+		$meeting = $this->meetingMapper->update($meeting);
+
+		foreach ($this->roleService->getBoardMemberIds() as $memberId) {
+			try {
+				$notification = $this->notificationManager->createNotification();
+				$notification->setApp(Application::APP_ID)
+					->setUser($memberId)
+					->setDateTime($now)
+					->setObject('meeting', (string)$id)
+					->setSubject('agenda_finalized', ['title' => $meeting->getTitle()]);
+				$this->notificationManager->notify($notification);
+			} catch (\Exception) {
+				// a single failing recipient must not block the others
+			}
+		}
+
+		return $meeting;
+	}
+
+	/**
+	 * Finalizes the agenda (Tagesordnung finalisieren): the agenda becomes
+	 * read-only, no items can be added, edited, deleted or reordered
+	 * anymore. No notifications are sent here, that is sendAgenda().
 	 *
 	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
 	 * @throws \OCP\AppFramework\Db\DoesNotExistException
@@ -211,23 +248,7 @@ class MeetingService {
 		$meeting = $this->meetingMapper->findById($id);
 		$meeting->setAgendaFinalized(true);
 		$meeting->setUpdatedAt(new \DateTime('now'));
-		$meeting = $this->meetingMapper->update($meeting);
-
-		foreach ($this->roleService->getBoardMemberIds() as $memberId) {
-			try {
-				$notification = $this->notificationManager->createNotification();
-				$notification->setApp(Application::APP_ID)
-					->setUser($memberId)
-					->setDateTime(new \DateTime('now'))
-					->setObject('meeting', (string)$id)
-					->setSubject('agenda_finalized', ['title' => $meeting->getTitle()]);
-				$this->notificationManager->notify($notification);
-			} catch (\Exception) {
-				// a single failing recipient must not block the others
-			}
-		}
-
-		return $meeting;
+		return $this->meetingMapper->update($meeting);
 	}
 
 	/**

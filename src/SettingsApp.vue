@@ -349,7 +349,7 @@ onMounted(() => {
 			{{ error }}
 		</NcNoteCard>
 
-		<div v-if="loading" class="loading">
+		<div v-if="loading" class="detail-loading">
 			<NcLoadingIcon :size="32" />
 			Einstellungen werden geladen …
 		</div>
@@ -632,7 +632,7 @@ onMounted(() => {
 	padding: 20px;
 }
 
-.loading {
+.detail-loading {
 	display: flex;
 	align-items: center;
 	gap: 8px;

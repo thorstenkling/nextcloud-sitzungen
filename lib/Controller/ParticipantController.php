@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OCA\Sitzungen\Controller;
 
+use OCA\Sitzungen\Exception\ConflictException;
 use OCA\Sitzungen\Exception\ForbiddenException;
 use OCA\Sitzungen\Service\ParticipantService;
 use OCP\AppFramework\ApiController;
@@ -55,8 +56,29 @@ class ParticipantController extends ApiController {
 			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (ConflictException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_CONFLICT);
 		} catch (\InvalidArgumentException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		}
+	}
+
+	/**
+	 * Remove an attendance row (un-check "anwesend"), any board member
+	 *
+	 * @param int $id participant id
+	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\Participant, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function destroy(int $id): DataResponse {
+		try {
+			$participant = $this->participantService->removeParticipant($id);
+			return new DataResponse($participant);
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Participant not found'], Http::STATUS_NOT_FOUND);
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		}
 	}
 }

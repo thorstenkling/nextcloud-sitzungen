@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OCA\Sitzungen\Controller;
 
+use OCA\Sitzungen\Exception\ConflictException;
 use OCA\Sitzungen\Exception\ForbiddenException;
 use OCA\Sitzungen\Service\AgendaItemService;
 use OCP\AppFramework\ApiController;
@@ -49,6 +50,8 @@ class AgendaItemController extends ApiController {
 			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (ConflictException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_CONFLICT);
 		}
 	}
 
@@ -85,6 +88,8 @@ class AgendaItemController extends ApiController {
 			return new DataResponse(['message' => 'Agenda item not found'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (ConflictException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_CONFLICT);
 		}
 	}
 
@@ -105,6 +110,8 @@ class AgendaItemController extends ApiController {
 			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (ConflictException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_CONFLICT);
 		} catch (\InvalidArgumentException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		}
@@ -126,6 +133,8 @@ class AgendaItemController extends ApiController {
 			return new DataResponse(['message' => 'Agenda item not found'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (ConflictException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_CONFLICT);
 		}
 	}
 }

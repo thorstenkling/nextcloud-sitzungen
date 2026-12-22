@@ -39,4 +39,22 @@ class UserController extends ApiController {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		}
 	}
+
+	/**
+	 * List the members of the configured member group (Vorstandsmitglieder)
+	 * with display names, for the attendance list (Anwesenheit).
+	 * Any board member may read this list.
+	 *
+	 * @return DataResponse<Http::STATUS_OK, array<int, array{userId: string, displayName: string}>, array{}>|DataResponse<Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function memberGroup(): DataResponse {
+		try {
+			$this->roleService->requireBoardMember();
+			return new DataResponse($this->roleService->getMemberGroupMembers());
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		}
+	}
 }

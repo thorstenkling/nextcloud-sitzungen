@@ -8,6 +8,8 @@ use OCA\Sitzungen\Db\AuditLog;
 use OCA\Sitzungen\Db\MeetingMapper;
 use OCA\Sitzungen\Db\Participant;
 use OCA\Sitzungen\Db\ParticipantMapper;
+use OCA\Sitzungen\Exception\ConflictException;
+use OCA\Sitzungen\Exception\ForbiddenException;
 use OCP\IUserManager;
 
 /**
@@ -47,6 +49,9 @@ class ParticipantService {
 		if (!$this->roleService->isBoardMember($user)) {
 			throw new \InvalidArgumentException('User is not a board member: ' . $userId);
 		}
+		if ($this->participantMapper->findOneByMeetingAndUser($meetingId, $userId) !== null) {
+			throw new ConflictException('User is already marked as present: ' . $userId);
+		}
 
 		$participant = new Participant();
 		$participant->setMeetingId($meetingId);
@@ -61,6 +66,33 @@ class ParticipantService {
 			AuditLog::ENTITY_PARTICIPANT,
 			$participant->getId(),
 			(string)json_encode(['userId' => $userId]),
+		);
+
+		return $participant;
+	}
+
+	/**
+	 * Remove an attendance row (un-check "anwesend"). Any board member
+	 * may remove a participant.
+	 *
+	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
+	 * @throws \OCP\AppFramework\Db\DoesNotExistException if the participant does not exist
+	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
+	 * @throws \OCP\DB\Exception
+	 */
+	public function removeParticipant(int $id): Participant {
+		$currentUserId = $this->roleService->requireBoardMember();
+
+		$participant = $this->participantMapper->findById($id);
+		$this->participantMapper->delete($participant);
+
+		$this->auditLogService->log(
+			$participant->getMeetingId(),
+			$currentUserId,
+			'removed',
+			AuditLog::ENTITY_PARTICIPANT,
+			$participant->getId(),
+			(string)json_encode(['userId' => $participant->getUserId()]),
 		);
 
 		return $participant;

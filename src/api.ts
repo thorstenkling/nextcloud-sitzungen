@@ -10,6 +10,7 @@ export interface Meeting {
 	endDate: string | null
 	status: 'planned' | 'active' | 'ended'
 	agendaFinalized: boolean
+	agendaSentAt: string | null
 	agendaApproved: boolean
 	protocolStatus: 'draft' | 'pending_approval' | 'approved'
 	minuteTaker: string | null
@@ -56,6 +57,8 @@ export interface ChairGroupUser {
 	userId: string
 	displayName: string
 }
+
+export type MemberGroupUser = ChairGroupUser
 
 export interface TypeItem {
 	id: number
@@ -159,6 +162,11 @@ export async function finalizeAgenda(id: number): Promise<Meeting> {
 	return data
 }
 
+export async function sendAgenda(id: number): Promise<Meeting> {
+	const { data } = await axios.post(apiUrl(`/meetings/${id}/send-agenda`))
+	return data
+}
+
 export async function startMeeting(id: number): Promise<Meeting> {
 	const { data } = await axios.post(apiUrl(`/meetings/${id}/start`))
 	return data
@@ -187,6 +195,20 @@ export async function setChair(id: number, userId: string): Promise<Meeting> {
 export async function fetchChairGroupUsers(): Promise<ChairGroupUser[]> {
 	const { data } = await axios.get(apiUrl('/users/chair-group'))
 	return data
+}
+
+export async function fetchMemberGroupUsers(): Promise<MemberGroupUser[]> {
+	const { data } = await axios.get(apiUrl('/users/member-group'))
+	return data
+}
+
+export async function addParticipant(meetingId: number, userId: string): Promise<Participant> {
+	const { data } = await axios.post(apiUrl(`/meetings/${meetingId}/participants`), { userId })
+	return data
+}
+
+export async function removeParticipant(id: number): Promise<void> {
+	await axios.delete(apiUrl(`/participants/${id}`))
 }
 
 /**

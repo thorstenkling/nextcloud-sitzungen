@@ -17,6 +17,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setStatus(string $status)
  * @method bool getAgendaFinalized()
  * @method void setAgendaFinalized(bool $agendaFinalized)
+ * @method ?\DateTime getAgendaSentAt()
+ * @method void setAgendaSentAt(?\DateTime $agendaSentAt)
  * @method bool getAgendaApproved()
  * @method void setAgendaApproved(bool $agendaApproved)
  * @method string getProtocolStatus()
@@ -70,6 +72,9 @@ class Meeting extends Entity implements \JsonSerializable {
 	/** @var ?bool */
 	protected $agendaFinalized = null;
 
+	/** @var ?\DateTime */
+	protected $agendaSentAt = null;
+
 	/** @var ?bool */
 	protected $agendaApproved = null;
 
@@ -109,6 +114,7 @@ class Meeting extends Entity implements \JsonSerializable {
 		$this->addType('endDate', 'datetime');
 		$this->addType('status', 'string');
 		$this->addType('agendaFinalized', 'bool');
+		$this->addType('agendaSentAt', 'datetime');
 		$this->addType('agendaApproved', 'bool');
 		$this->addType('protocolStatus', 'string');
 		$this->addType('minuteTaker', 'string');
@@ -131,6 +137,7 @@ class Meeting extends Entity implements \JsonSerializable {
 			'endDate' => $this->getEndDate()?->format(\DateTime::ATOM),
 			'status' => $this->getStatus(),
 			'agendaFinalized' => $this->getAgendaFinalized(),
+			'agendaSentAt' => $this->getAgendaSentAt()?->format(\DateTime::ATOM),
 			'agendaApproved' => $this->getAgendaApproved(),
 			'protocolStatus' => $this->getProtocolStatus(),
 			'minuteTaker' => $this->getMinuteTaker(),

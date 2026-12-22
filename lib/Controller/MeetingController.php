@@ -110,6 +110,27 @@ class MeetingController extends ApiController {
 	}
 
 	/**
+	 * Send the agenda (Tagesordnung verschicken) to all board members
+	 * (chair only). Marks the agenda as sent and notifies all board
+	 * members; the agenda stays editable until finalizeAgenda().
+	 *
+	 * @param int $id
+	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\Meeting, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function sendAgenda(int $id): DataResponse {
+		try {
+			$meeting = $this->meetingService->sendAgenda($id);
+			return new DataResponse($meeting);
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		}
+	}
+
+	/**
 	 * Start a planned meeting (chair only, planned -> active)
 	 *
 	 * @param int $id
