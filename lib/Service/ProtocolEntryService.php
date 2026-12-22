@@ -24,6 +24,7 @@ class ProtocolEntryService {
 		private MeetingMapper $meetingMapper,
 		private RoleService $roleService,
 		private AuditLogService $auditLogService,
+		private RichTextSanitizer $richTextSanitizer,
 	) {
 	}
 
@@ -47,7 +48,7 @@ class ProtocolEntryService {
 		$entry = new ProtocolEntry();
 		$entry->setAgendaItemId($agendaItemId);
 		$entry->setAuthor($userId);
-		$entry->setContent($content);
+		$entry->setContent($this->richTextSanitizer->sanitize($content));
 		$entry->setCreatedAt($now);
 		$entry->setUpdatedAt($now);
 		$entry = $this->protocolEntryMapper->insert($entry);
@@ -80,7 +81,7 @@ class ProtocolEntryService {
 		$this->checkManagePermission($entry, $meeting, $userId);
 		$this->checkProtocolNotLocked($meeting);
 
-		$entry->setContent($content);
+		$entry->setContent($this->richTextSanitizer->sanitize($content));
 		$entry->setUpdatedAt(new \DateTime('now'));
 		$entry = $this->protocolEntryMapper->update($entry);
 

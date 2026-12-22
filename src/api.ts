@@ -211,6 +211,20 @@ export async function removeParticipant(id: number): Promise<void> {
 	await axios.delete(apiUrl(`/participants/${id}`))
 }
 
+export async function createProtocolEntry(agendaItemId: number, content: string): Promise<ProtocolEntry> {
+	const { data } = await axios.post(apiUrl(`/agenda-items/${agendaItemId}/protocol-entries`), { content })
+	return data
+}
+
+export async function updateProtocolEntry(id: number, content: string): Promise<ProtocolEntry> {
+	const { data } = await axios.put(apiUrl(`/protocol-entries/${id}`), { content })
+	return data
+}
+
+export async function deleteProtocolEntry(id: number): Promise<void> {
+	await axios.delete(apiUrl(`/protocol-entries/${id}`))
+}
+
 /**
  * Combine the date picker and time picker values into the API datetime format.
  *

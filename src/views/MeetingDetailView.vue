@@ -6,11 +6,14 @@ import NcDateTime from '@nextcloud/vue/components/NcDateTime'
 import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import type { Directive } from 'vue'
 import {
 	addAgendaItem,
 	addParticipant,
+	createProtocolEntry,
 	deleteAgendaItem,
 	deleteMeeting,
+	deleteProtocolEntry,
 	endMeeting,
 	errorMessage,
 	fetchChairGroupUsers,
@@ -25,6 +28,7 @@ import {
 	setMinuteTaker,
 	startMeeting,
 	updateAgendaItem,
+	updateProtocolEntry,
 } from '../api'
 import type { AgendaItem, ChairGroupUser, MemberGroupUser, MeetingDetails, Participant } from '../api'
 import { loadMeetings, meetingGroup } from '../store'
@@ -85,7 +89,8 @@ const isPlanned = computed(() => details.value?.meeting.status === 'planned')
 // Once the agenda is finalized (Tagesordnung finalisieren) it is read-only
 const agendaReadOnly = computed(() => details.value?.meeting.agendaFinalized ?? false)
 
-// Attendance rows: one per member of the configured member group
+// Attendance rows: all unique users of both configured board groups
+// (Vorstandsmitglieder and Vorstandsvorsitzende)
 const attendanceByUser = computed(() => {
 	const map = new Map<string, Participant>()
 	for (const p of details.value?.participants ?? []) {
@@ -94,10 +99,135 @@ const attendanceByUser = computed(() => {
 	return map
 })
 
-const attendanceRows = computed(() => memberGroupUsers.value.map((user) => ({
+const attendanceUsers = computed(() => {
+	const seen = new Set<string>()
+	const users: MemberGroupUser[] = []
+	for (const user of [...memberGroupUsers.value, ...chairGroupUsers.value]) {
+		if (!seen.has(user.userId)) {
+			seen.add(user.userId)
+			users.push(user)
+		}
+	}
+	return users
+})
+
+const attendanceRows = computed(() => attendanceUsers.value.map((user) => ({
 	user,
 	participant: attendanceByUser.value.get(user.userId) ?? null,
 })))
+
+// Protocol rich text: one draft per agenda item, saved debounced after
+// typing stops. Drafts are kept across background reloads so in-progress
+// text is never clobbered; entry ids/authors sync from the server.
+const protocolDrafts = ref<Record<number, string>>({})
+const protocolEntryIds = ref<Record<number, number>>({})
+const protocolEntryAuthors = ref<Record<number, string>>({})
+const protocolSaveTimers = new Map<number, ReturnType<typeof setTimeout>>()
+
+function syncProtocolState() {
+	for (const item of items.value) {
+		const entry = item.protocolEntries?.[0]
+		if (entry !== undefined) {
+			protocolEntryIds.value[item.id] = entry.id
+			protocolEntryAuthors.value[item.id] = entry.author
+		}
+		if (protocolDrafts.value[item.id] === undefined) {
+			protocolDrafts.value[item.id] = entry?.content ?? ''
+		}
+	}
+}
+
+// Any board member may create an entry; editing an existing one is limited
+// to its author, the minute-taker and the chair (mirrors the backend).
+function canEditProtocol(item: AgendaItem): boolean {
+	const d = details.value
+	if (!d) {
+		return false
+	}
+	if (protocolEntryIds.value[item.id] === undefined) {
+		return true
+	}
+	const userId = d.permissions.userId
+	return isChair.value
+		|| d.meeting.minuteTaker === userId
+		|| protocolEntryAuthors.value[item.id] === userId
+}
+
+async function saveProtocol(item: AgendaItem) {
+	protocolSaveTimers.delete(item.id)
+	const html = (protocolDrafts.value[item.id] ?? '').trim()
+	const entryId = protocolEntryIds.value[item.id]
+	// strip tags to detect an emptied editor
+	const isEmpty = html.replace(/<[^>]*>/g, '').trim() === ''
+	if (isEmpty) {
+		if (entryId !== undefined) {
+			await deleteProtocolEntry(entryId)
+			delete protocolEntryIds.value[item.id]
+			delete protocolEntryAuthors.value[item.id]
+		}
+		return
+	}
+	if (entryId !== undefined) {
+		await updateProtocolEntry(entryId, html)
+	} else {
+		const entry = await createProtocolEntry(item.id, html)
+		protocolEntryIds.value[item.id] = entry.id
+		protocolEntryAuthors.value[item.id] = entry.author
+	}
+	actionError.value = null
+}
+
+// Toolbar formatting: mousedown.prevent on the buttons keeps the selection
+// inside the contenteditable, so execCommand applies to it.
+function execFormat(command: string) {
+	document.execCommand(command, false)
+}
+
+// Rich text editor content binding: sets innerHTML on mount and on external
+// value changes, but never while the editor is focused (cursor preservation).
+// Pasted content is inserted as plain text; the server additionally
+// sanitizes stored HTML against a tag whitelist.
+const vRichText: Directive<HTMLElement, string> = {
+	mounted(el, binding) {
+		el.innerHTML = binding.value ?? ''
+	},
+	updated(el, binding) {
+		if (binding.value !== binding.oldValue && document.activeElement !== el) {
+			el.innerHTML = binding.value ?? ''
+		}
+	},
+}
+
+function onProtocolInput(item: AgendaItem, event: Event) {
+	const html = (event.target as HTMLElement).innerHTML
+	protocolDrafts.value[item.id] = html
+	const pending = protocolSaveTimers.get(item.id)
+	if (pending !== undefined) {
+		clearTimeout(pending)
+	}
+	protocolSaveTimers.set(item.id, setTimeout(() => {
+		saveProtocol(item).catch((e: unknown) => {
+			actionError.value = errorMessage(e)
+		})
+	}, 1000))
+}
+
+function onProtocolPaste(event: ClipboardEvent) {
+	event.preventDefault()
+	const text = event.clipboardData?.getData('text/plain') ?? ''
+	document.execCommand('insertText', false, text)
+}
+
+function onProtocolBlur(item: AgendaItem) {
+	const pending = protocolSaveTimers.get(item.id)
+	if (pending !== undefined) {
+		clearTimeout(pending)
+		protocolSaveTimers.delete(item.id)
+		saveProtocol(item).catch((e: unknown) => {
+			actionError.value = errorMessage(e)
+		})
+	}
+}
 
 const groupRoute = computed(() => {
 	const m = details.value?.meeting
@@ -200,6 +330,7 @@ async function load(silent = false) {
 		const d = await fetchMeeting(meetingId())
 		details.value = d
 		items.value = d.items
+		syncProtocolState()
 		locationDraft.value = d.meeting.location ?? ''
 	} catch (e) {
 		if (!silent) {
@@ -229,8 +360,9 @@ async function loadMemberGroupUsers() {
 	}
 }
 
-// Toggle the "anwesend" checkbox of a member-group user: checking adds an
-// attendance row (server timestamps it), unchecking removes it.
+// Toggle the "anwesend" checkbox of a board user (either configured
+// group): checking adds an attendance row (server timestamps it),
+// unchecking removes it.
 async function toggleAttendance(user: MemberGroupUser) {
 	if (busy.value !== null) {
 		return
@@ -531,7 +663,7 @@ watch(() => route.params.id, async () => {
 
 					<div class="detail-sub">
 						<h4 class="detail-sub-title">
-							Anwesenheit
+							Feststellung der Anwesenheit
 						</h4>
 						<table class="attendance-table">
 							<thead>
@@ -568,6 +700,7 @@ watch(() => route.params.id, async () => {
 				<h4 v-if="!isPlanned" class="detail-sub-title">
 					Tagesordnungspunkte
 				</h4>
+
 				<ul class="agenda-list">
 					<li
 						v-for="(item, index) in items"
@@ -685,15 +818,67 @@ watch(() => route.params.id, async () => {
 				<template v-if="!isPlanned">
 					<div class="detail-sub finalize-block">
 						<p v-if="agendaReadOnly" class="readonly-note">
-							Die Tagesordnung ist finalisiert und schreibgeschützt.
+							Die Tagesordnung ist genehmigt.
 						</p>
 						<NcButton
 							v-else-if="isChair"
 							variant="primary"
 							:disabled="busy !== null"
 							@click="runAction('finalize', () => finalizeAgenda(meetingId()))">
-							Tagesordnung finalisieren
+							Tagesordnung genehmigen
 						</NcButton>
+					</div>
+				</template>
+
+				<template v-if="agendaReadOnly">
+					<div v-for="item in items" :key="item.id" class="protocol-item">
+						<h4 class="detail-sub-title protocol-item-title">
+							{{ item.title }}
+						</h4>
+						<div class="protocol-editor">
+							<div v-if="canEditProtocol(item)" class="editor-toolbar">
+								<button
+									type="button"
+									class="toolbar-btn"
+									title="Fett"
+									@mousedown.prevent
+									@click="execFormat('bold')">
+									<strong>B</strong>
+								</button>
+								<button
+									type="button"
+									class="toolbar-btn"
+									title="Kursiv"
+									@mousedown.prevent
+									@click="execFormat('italic')">
+									<em>I</em>
+								</button>
+								<button
+									type="button"
+									class="toolbar-btn"
+									title="Unterstrichen"
+									@mousedown.prevent
+									@click="execFormat('underline')">
+									<u>U</u>
+								</button>
+								<button
+									type="button"
+									class="toolbar-btn"
+									title="Aufzählung"
+									@mousedown.prevent
+									@click="execFormat('insertUnorderedList')">
+									&bull;
+								</button>
+							</div>
+							<div
+								v-rich-text="protocolDrafts[item.id] ?? ''"
+								class="protocol-input"
+								:contenteditable="canEditProtocol(item) ? 'true' : 'false'"
+								:data-placeholder="'Protokoll zu „' + item.title + '“ …'"
+								@input="onProtocolInput(item, $event)"
+								@paste="onProtocolPaste"
+								@blur="onProtocolBlur(item)" />
+						</div>
 					</div>
 				</template>
 			</section>
@@ -1054,5 +1239,70 @@ watch(() => route.params.id, async () => {
 .readonly-note {
 	color: var(--color-text-maxcontrast);
 	margin: 0;
+}
+
+.protocol-item {
+	margin-bottom: 20px;
+}
+
+.protocol-item-title {
+	margin-bottom: 6px;
+}
+
+.protocol-editor {
+	width: 100%;
+}
+
+.editor-toolbar {
+	display: flex;
+	gap: 4px;
+	margin-bottom: 4px;
+}
+
+.toolbar-btn {
+	/* reset Nextcloud core server.css global button width/min-height */
+	width: auto;
+	min-height: 0;
+	padding: 4px 10px;
+	border: 1px solid var(--color-border-dark);
+	border-radius: var(--border-radius-large);
+	background: var(--color-main-background);
+	color: var(--color-main-text);
+	font-size: 14px;
+	cursor: pointer;
+}
+
+.toolbar-btn:hover {
+	background: var(--color-background-hover);
+}
+
+/* full-width rich text box, auto-growing height, minimum ~5 lines */
+.protocol-input {
+	box-sizing: border-box;
+	width: 100%;
+	max-width: 100%;
+	min-height: 9em;
+	padding: 10px 12px;
+	border: 1px solid var(--color-border-dark);
+	border-radius: var(--border-radius-large);
+	background: var(--color-main-background);
+	color: var(--color-main-text);
+	font-size: 14px;
+	line-height: 1.5;
+	outline: none;
+}
+
+.protocol-input:focus {
+	border-color: var(--color-primary);
+}
+
+.protocol-input:empty::before {
+	content: attr(data-placeholder);
+	color: var(--color-text-maxcontrast);
+	pointer-events: none;
+}
+
+.protocol-input[contenteditable='false'] {
+	background: var(--color-background-dark);
 }
 </style>

@@ -32,6 +32,7 @@ class ProtocolPdfService {
 		private ParticipantMapper $participantMapper,
 		private IRootFolder $rootFolder,
 		private IAppConfig $appConfig,
+		private RichTextSanitizer $richTextSanitizer,
 	) {
 	}
 
@@ -105,7 +106,7 @@ class ProtocolPdfService {
 			foreach ($data['entries'] as $entry) {
 				$html .= '<p class="entry"><strong>' . $e($entry->getAuthor()) . '</strong>'
 					. ' <span class="meta">(' . $e($formatDate($entry->getCreatedAt())) . ')</span><br>'
-					. nl2br($e($entry->getContent())) . '</p>';
+					. nl2br($this->richTextSanitizer->sanitize((string)$entry->getContent())) . '</p>';
 			}
 		}
 
