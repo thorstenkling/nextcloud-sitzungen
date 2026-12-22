@@ -23,6 +23,10 @@ use OCP\AppFramework\Db\Entity;
  * @method void setProtocolStatus(string $protocolStatus)
  * @method ?string getMinuteTaker()
  * @method void setMinuteTaker(?string $minuteTaker)
+ * @method ?string getLocation()
+ * @method void setLocation(?string $location)
+ * @method ?string getChair()
+ * @method void setChair(?string $chair)
  * @method ?\DateTime getStartedAt()
  * @method void setStartedAt(?\DateTime $startedAt)
  * @method ?\DateTime getEndedAt()
@@ -73,6 +77,12 @@ class Meeting extends Entity implements \JsonSerializable {
 	/** @var ?string */
 	protected $minuteTaker = null;
 
+	/** @var ?string */
+	protected $location = null;
+
+	/** @var ?string */
+	protected $chair = null;
+
 	/** @var ?\DateTime */
 	protected $startedAt = null;
 
@@ -97,6 +107,8 @@ class Meeting extends Entity implements \JsonSerializable {
 		$this->addType('agendaApproved', 'bool');
 		$this->addType('protocolStatus', 'string');
 		$this->addType('minuteTaker', 'string');
+		$this->addType('location', 'string');
+		$this->addType('chair', 'string');
 		$this->addType('startedAt', 'datetime');
 		$this->addType('endedAt', 'datetime');
 		$this->addType('createdBy', 'string');
@@ -116,6 +128,8 @@ class Meeting extends Entity implements \JsonSerializable {
 			'agendaApproved' => $this->getAgendaApproved(),
 			'protocolStatus' => $this->getProtocolStatus(),
 			'minuteTaker' => $this->getMinuteTaker(),
+			'location' => $this->getLocation(),
+			'chair' => $this->getChair(),
 			'startedAt' => $this->getStartedAt()?->format(\DateTime::ATOM),
 			'endedAt' => $this->getEndedAt()?->format(\DateTime::ATOM),
 			'createdBy' => $this->getCreatedBy(),

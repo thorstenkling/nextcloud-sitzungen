@@ -1,0 +1,42 @@
+<?php
+
+declare(strict_types=1);
+
+namespace OCA\Sitzungen\Controller;
+
+use OCA\Sitzungen\Exception\ForbiddenException;
+use OCA\Sitzungen\Service\RoleService;
+use OCP\AppFramework\ApiController;
+use OCP\AppFramework\Http;
+use OCP\AppFramework\Http\Attribute\NoAdminRequired;
+use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
+use OCP\AppFramework\Http\DataResponse;
+use OCP\IRequest;
+
+class UserController extends ApiController {
+	public function __construct(
+		string $appName,
+		IRequest $request,
+		private RoleService $roleService,
+	) {
+		parent::__construct($appName, $request);
+	}
+
+	/**
+	 * List the members of the configured chair group (Vorstandsvorsitzende)
+	 * with display names, for dropdowns (meeting chair / minute-taker).
+	 * Any board member may read this list.
+	 *
+	 * @return DataResponse<Http::STATUS_OK, array<int, array{userId: string, displayName: string}>, array{}>|DataResponse<Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function chairGroup(): DataResponse {
+		try {
+			$this->roleService->requireBoardMember();
+			return new DataResponse($this->roleService->getChairGroupMembers());
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		}
+	}
+}

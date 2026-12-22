@@ -110,4 +110,26 @@ class RoleService {
 		}
 		return array_keys($ids);
 	}
+
+	/**
+	 * Members of the configured chair group with display names, for
+	 * dropdowns (meeting chair / minute-taker).
+	 *
+	 * @return array<int, array{userId: string, displayName: string}>
+	 */
+	public function getChairGroupMembers(): array {
+		$group = $this->groupManager->get($this->getChairGroupId());
+		if ($group === null) {
+			return [];
+		}
+
+		$members = [];
+		foreach ($group->getUsers() as $user) {
+			$members[] = [
+				'userId' => $user->getUID(),
+				'displayName' => $user->getDisplayName(),
+			];
+		}
+		return $members;
+	}
 }

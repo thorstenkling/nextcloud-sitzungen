@@ -178,6 +178,56 @@ class MeetingController extends ApiController {
 	}
 
 	/**
+	 * Set the location (Ort) of a meeting (chair only)
+	 *
+	 * @param int $id
+	 * @param string $location empty string clears the location
+	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\Meeting, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function setLocation(int $id, string $location): DataResponse {
+		try {
+			$meeting = $this->meetingService->setLocation($id, $location);
+			return new DataResponse($meeting);
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (\InvalidArgumentException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		}
+	}
+
+	/**
+	 * Set the chair (Leitung) of a meeting (chair only). The new chair
+	 * must be a member of the configured chair group.
+	 *
+	 * @param int $id
+	 * @param string $userId
+	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\Meeting, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function setChair(int $id, string $userId): DataResponse {
+		$userId = trim($userId);
+		if ($userId === '') {
+			return new DataResponse(['message' => 'Invalid userId'], Http::STATUS_BAD_REQUEST);
+		}
+
+		try {
+			$meeting = $this->meetingService->setChair($id, $userId);
+			return new DataResponse($meeting);
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (\InvalidArgumentException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		}
+	}
+
+	/**
 	 * Approve the agenda of a meeting (chair only)
 	 *
 	 * @param int $id

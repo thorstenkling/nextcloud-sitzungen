@@ -153,6 +153,16 @@ onMounted(loadMeetings)
 	overflow-y: auto;
 }
 
+/* The component sets height: 100% on the navigation list. Together with the
+   body above it, that overflows the flex column and squeezes the body below
+   its content height, causing a spurious scrollbar. Let the list take the
+   remaining space instead and scroll internally when its content overflows. */
+:deep(.app-navigation .app-navigation__content .app-navigation__list) {
+	height: auto;
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
 .create-form {
 	display: flex;
 	flex-direction: column;

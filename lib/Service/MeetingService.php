@@ -67,23 +67,27 @@ class MeetingService {
 	}
 
 	/**
-	 * @return array{meeting: Meeting, items: array<int, array<string, mixed>>, participants: \OCA\Sitzungen\Db\Participant[]}
+	 * @return array{meeting: Meeting, items: array<int, array<string, mixed>>, participants: \OCA\Sitzungen\Db\Participant[], permissions: array{userId: string, isChair: bool, isBoardMember: bool}}
 	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
 	 * @throws \OCP\AppFramework\Db\DoesNotExistException
 	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
 	 * @throws \OCP\DB\Exception
 	 */
 	public function getMeetingDetails(int $id): array {
-		$this->roleService->requireBoardMember();
+		$userId = $this->roleService->requireBoardMember();
 
 		$meeting = $this->meetingMapper->findById($id);
 		$items = $this->agendaItemMapper->findByMeetingId($id);
 
 		$itemsData = [];
 		foreach ($items as $item) {
+			$creator = $this->userManager->get($item->getCreatedBy());
 			$itemsData[] = array_merge(
 				$item->jsonSerialize(),
-				['protocolEntries' => $this->protocolEntryMapper->findByAgendaItemId($item->getId())],
+				[
+					'protocolEntries' => $this->protocolEntryMapper->findByAgendaItemId($item->getId()),
+					'createdByDisplayName' => $creator?->getDisplayName() ?? $item->getCreatedBy(),
+				],
 			);
 		}
 
@@ -91,6 +95,11 @@ class MeetingService {
 			'meeting' => $meeting,
 			'items' => $itemsData,
 			'participants' => $this->participantMapper->findByMeetingId($id),
+			'permissions' => [
+				'userId' => $userId,
+				'isChair' => $this->roleService->isChair(),
+				'isBoardMember' => true,
+			],
 		];
 	}
 
@@ -218,6 +227,79 @@ class MeetingService {
 			AuditLog::ENTITY_MEETING,
 			$id,
 			(string)json_encode(['minuteTaker' => $userId]),
+		);
+
+		return $meeting;
+	}
+
+	/**
+	 * Sets the location (Ort) of a meeting. Chair only.
+	 * An empty string clears the location.
+	 *
+	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
+	 * @throws \InvalidArgumentException if the location is too long
+	 * @throws \OCP\AppFramework\Db\DoesNotExistException
+	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
+	 * @throws \OCP\DB\Exception
+	 */
+	public function setLocation(int $id, string $location): Meeting {
+		$userId = $this->roleService->requireChair();
+
+		$meeting = $this->meetingMapper->findById($id);
+		$location = trim($location);
+		if (mb_strlen($location) > 256) {
+			throw new \InvalidArgumentException('Location must not exceed 256 characters');
+		}
+
+		$meeting->setLocation($location === '' ? null : $location);
+		$meeting->setUpdatedAt(new \DateTime('now'));
+		$meeting = $this->meetingMapper->update($meeting);
+
+		$this->auditLogService->log(
+			$id,
+			$userId,
+			'location_set',
+			AuditLog::ENTITY_MEETING,
+			$id,
+			(string)json_encode(['location' => $meeting->getLocation()]),
+		);
+
+		return $meeting;
+	}
+
+	/**
+	 * Sets the chair (Leitung) of a meeting. Chair only. The new chair
+	 * must be a member of the configured chair group.
+	 *
+	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
+	 * @throws \InvalidArgumentException if the user does not exist or is not in the chair group
+	 * @throws \OCP\AppFramework\Db\DoesNotExistException
+	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
+	 * @throws \OCP\DB\Exception
+	 */
+	public function setChair(int $id, string $userId): Meeting {
+		$actorId = $this->roleService->requireChair();
+
+		$meeting = $this->meetingMapper->findById($id);
+		$user = $this->userManager->get($userId);
+		if ($user === null) {
+			throw new \InvalidArgumentException('Unknown user: ' . $userId);
+		}
+		if (!$this->roleService->isChair($user)) {
+			throw new \InvalidArgumentException('User is not a member of the chair group: ' . $userId);
+		}
+
+		$meeting->setChair($userId);
+		$meeting->setUpdatedAt(new \DateTime('now'));
+		$meeting = $this->meetingMapper->update($meeting);
+
+		$this->auditLogService->log(
+			$id,
+			$actorId,
+			'chair_set',
+			AuditLog::ENTITY_MEETING,
+			$id,
+			(string)json_encode(['chair' => $userId]),
 		);
 
 		return $meeting;

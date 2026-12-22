@@ -46,4 +46,21 @@ class AgendaItemMapper extends QBMapper {
 
 		return $this->findEntity($qb);
 	}
+
+	/**
+	 * Highest position currently used in a meeting, or -1 if it has no items.
+	 *
+	 * @throws \OCP\DB\Exception
+	 */
+	public function getMaxPosition(int $meetingId): int {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select($qb->func()->max('position'))
+			->from($this->getTableName())
+			->where($qb->expr()->eq('meeting_id', $qb->createNamedParameter($meetingId, IQueryBuilder::PARAM_INT)));
+		$result = $qb->executeQuery();
+		$max = $result->fetchOne();
+		$result->closeCursor();
+
+		return $max === null || $max === false ? -1 : (int)$max;
+	}
 }

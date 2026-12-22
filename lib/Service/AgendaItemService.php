@@ -27,10 +27,15 @@ class AgendaItemService {
 	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
 	 * @throws \OCP\DB\Exception
 	 */
-	public function createItem(int $meetingId, string $title, int $position = 0): AgendaItem {
+	public function createItem(int $meetingId, string $title, ?int $position = null): AgendaItem {
 		$userId = $this->roleService->requireBoardMember();
 		// 404 if the meeting does not exist
 		$this->meetingMapper->findById($meetingId);
+
+		// without an explicit position the new item is appended at the end
+		if ($position === null) {
+			$position = $this->agendaItemMapper->getMaxPosition($meetingId) + 1;
+		}
 
 		$now = new \DateTime('now');
 		$item = new AgendaItem();
@@ -89,5 +94,52 @@ class AgendaItemService {
 		}
 
 		return $this->agendaItemMapper->delete($item);
+	}
+
+	/**
+	 * Reorder the agenda items of a meeting (drag & drop). Chair only.
+	 * The id list must contain exactly the meeting's item ids, each once;
+	 * positions are assigned by list index.
+	 *
+	 * @param int[] $itemIds
+	 * @return AgendaItem[]
+	 * @throws ForbiddenException
+	 * @throws \InvalidArgumentException if the id list does not match the meeting's items
+	 * @throws \OCP\AppFramework\Db\DoesNotExistException if the meeting does not exist
+	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
+	 * @throws \OCP\DB\Exception
+	 */
+	public function reorder(int $meetingId, array $itemIds): array {
+		$this->roleService->requireChair();
+		// 404 if the meeting does not exist
+		$this->meetingMapper->findById($meetingId);
+
+		$itemIds = array_map('intval', $itemIds);
+		$items = $this->agendaItemMapper->findByMeetingId($meetingId);
+
+		if (count($itemIds) !== count($items) || count(array_unique($itemIds)) !== count($itemIds)) {
+			throw new \InvalidArgumentException('The id list must contain each agenda item of the meeting exactly once');
+		}
+
+		$byId = [];
+		foreach ($items as $item) {
+			$byId[$item->getId()] = $item;
+		}
+		foreach ($itemIds as $itemId) {
+			if (!isset($byId[$itemId])) {
+				throw new \InvalidArgumentException('Agenda item does not belong to this meeting: ' . $itemId);
+			}
+		}
+
+		$now = new \DateTime('now');
+		$position = 0;
+		foreach ($itemIds as $itemId) {
+			$item = $byId[$itemId];
+			$item->setPosition($position++);
+			$item->setUpdatedAt($now);
+			$this->agendaItemMapper->update($item);
+		}
+
+		return $this->agendaItemMapper->findByMeetingId($meetingId);
 	}
 }

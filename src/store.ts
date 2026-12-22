@@ -24,14 +24,16 @@ export async function loadMeetings(): Promise<void> {
 
 // Assign each meeting to exactly one group: an approved protocol wins over
 // the ended state, and ended wins over planned/active.
+export function meetingGroup(m: Meeting): MeetingFilter {
+	if (m.protocolStatus === 'approved') {
+		return 'approved'
+	}
+	if (m.status === 'ended') {
+		return 'ended'
+	}
+	return 'planned'
+}
+
 export function filterMeetings(list: Meeting[], filter: MeetingFilter): Meeting[] {
-	if (filter === 'approved') {
-		return list.filter((m) => m.protocolStatus === 'approved')
-	}
-	if (filter === 'ended') {
-		return list.filter((m) => m.status === 'ended' && m.protocolStatus !== 'approved')
-	}
-	return list.filter(
-		(m) => (m.status === 'planned' || m.status === 'active') && m.protocolStatus !== 'approved',
-	)
+	return list.filter((m) => meetingGroup(m) === filter)
 }

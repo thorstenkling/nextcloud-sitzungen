@@ -28,17 +28,17 @@ class AgendaItemController extends ApiController {
 	 *
 	 * @param int $id meeting id
 	 * @param string $title
-	 * @param int $position optional, defaults to 0
+	 * @param ?int $position optional, defaults to appending at the end
 	 * @return DataResponse<Http::STATUS_CREATED, \OCA\Sitzungen\Db\AgendaItem, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
 	 */
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
-	public function create(int $id, string $title, int $position = 0): DataResponse {
+	public function create(int $id, string $title, ?int $position = null): DataResponse {
 		$title = trim($title);
 		if ($title === '' || mb_strlen($title) > 256) {
 			return new DataResponse(['message' => 'Invalid title'], Http::STATUS_BAD_REQUEST);
 		}
-		if ($position < 0) {
+		if ($position !== null && $position < 0) {
 			return new DataResponse(['message' => 'Invalid position'], Http::STATUS_BAD_REQUEST);
 		}
 
@@ -83,6 +83,28 @@ class AgendaItemController extends ApiController {
 			return new DataResponse(['message' => 'Agenda item not found'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		}
+	}
+
+	/**
+	 * Reorder the agenda items of a meeting (drag & drop). Chair only.
+	 *
+	 * @param int $id meeting id
+	 * @param int[] $ids ordered list containing each agenda item id of the meeting exactly once
+	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\AgendaItem[], array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function reorder(int $id, array $ids): DataResponse {
+		try {
+			$items = $this->agendaItemService->reorder($id, $ids);
+			return new DataResponse($items);
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (\InvalidArgumentException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		}
 	}
 

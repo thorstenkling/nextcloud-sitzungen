@@ -13,6 +13,8 @@ export interface Meeting {
 	agendaApproved: boolean
 	protocolStatus: 'draft' | 'pending_approval' | 'approved'
 	minuteTaker: string | null
+	location: string | null
+	chair: string | null
 	startedAt: string | null
 	endedAt: string | null
 	createdBy: string
@@ -35,6 +37,7 @@ export interface AgendaItem {
 	title: string
 	position: number
 	createdBy: string
+	createdByDisplayName?: string
 	createdAt: string
 	updatedAt: string
 	protocolEntries?: ProtocolEntry[]
@@ -47,10 +50,20 @@ export interface Participant {
 	participantTimestamp: string
 }
 
+export interface ChairGroupUser {
+	userId: string
+	displayName: string
+}
+
 export interface MeetingDetails {
 	meeting: Meeting
 	items: AgendaItem[]
 	participants: Participant[]
+	permissions: {
+		userId: string
+		isChair: boolean
+		isBoardMember: boolean
+	}
 }
 
 /**
@@ -87,8 +100,17 @@ export async function fetchMeeting(id: number): Promise<MeetingDetails> {
 	return data
 }
 
-export async function addAgendaItem(meetingId: number, title: string): Promise<AgendaItem> {
-	const { data } = await axios.post(apiUrl(`/meetings/${meetingId}/agenda-items`), { title })
+export async function addAgendaItem(meetingId: number, title: string, position?: number): Promise<AgendaItem> {
+	const { data } = await axios.post(apiUrl(`/meetings/${meetingId}/agenda-items`), { title, position })
+	return data
+}
+
+export async function deleteAgendaItem(id: number): Promise<void> {
+	await axios.delete(apiUrl(`/agenda-items/${id}`))
+}
+
+export async function reorderAgendaItems(meetingId: number, ids: number[]): Promise<AgendaItem[]> {
+	const { data } = await axios.put(apiUrl(`/meetings/${meetingId}/agenda-items/order`), { ids })
 	return data
 }
 
@@ -109,6 +131,21 @@ export async function endMeeting(id: number): Promise<Meeting> {
 
 export async function setMinuteTaker(id: number, userId: string): Promise<Meeting> {
 	const { data } = await axios.put(apiUrl(`/meetings/${id}/minute-taker`), { userId })
+	return data
+}
+
+export async function setLocation(id: number, location: string): Promise<Meeting> {
+	const { data } = await axios.put(apiUrl(`/meetings/${id}/location`), { location })
+	return data
+}
+
+export async function setChair(id: number, userId: string): Promise<Meeting> {
+	const { data } = await axios.put(apiUrl(`/meetings/${id}/chair`), { userId })
+	return data
+}
+
+export async function fetchChairGroupUsers(): Promise<ChairGroupUser[]> {
+	const { data } = await axios.get(apiUrl('/users/chair-group'))
 	return data
 }
 
