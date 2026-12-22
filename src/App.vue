@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { RouterView, useRouter } from 'vue-router'
 import NcAppContent from '@nextcloud/vue/components/NcAppContent'
 import NcAppNavigation from '@nextcloud/vue/components/NcAppNavigation'
@@ -10,7 +10,6 @@ import NcContent from '@nextcloud/vue/components/NcContent'
 import NcDateTimePicker from '@nextcloud/vue/components/NcDateTimePicker'
 import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
-import NcTextField from '@nextcloud/vue/components/NcTextField'
 import { createMeeting, errorMessage, fetchMeetingTypes, toApiDateTime } from './api'
 import type { MeetingType } from './api'
 import { filterMeetings, loadMeetings, meetings, meetingsError } from './store'
@@ -28,20 +27,41 @@ const approvedMeetings = computed(() => filterMeetings(meetings.value, 'approved
 
 // Create-meeting dialog
 const createDialogOpen = ref(false)
-const newTitle = ref('')
 const newStartDate = ref<Date | null>(null)
+const newStartTime = ref<Date | null>(null)
 const newTypeId = ref<number | null>(null)
 const meetingTypes = ref<MeetingType[]>([])
+const typesLoaded = ref(false)
 const creating = ref(false)
 const createError = ref<string | null>(null)
 
 const selectedType = computed(() => meetingTypes.value.find((t) => t.id === newTypeId.value) ?? null)
 
+// Preview of the generated meeting name: YYYYMMDD + type name
+const generatedName = computed(() => {
+	if (!newStartDate.value || !selectedType.value) {
+		return null
+	}
+	const pad = (n: number) => String(n).padStart(2, '0')
+	const d = newStartDate.value
+	return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())} ${selectedType.value.name}`
+})
+
+// Pre-fill the time picker with the type's default time when a type is chosen
+watch(newTypeId, (id) => {
+	const type = meetingTypes.value.find((t) => t.id === id)
+	if (type?.defaultTime) {
+		const [hours, minutes] = type.defaultTime.split(':').map(Number)
+		newStartTime.value = new Date(Date.UTC(1970, 0, 1, hours, minutes))
+	}
+})
+
 function openCreateDialog() {
 	createError.value = null
-	newTitle.value = ''
 	newStartDate.value = null
+	newStartTime.value = null
 	newTypeId.value = null
+	typesLoaded.value = false
 	createDialogOpen.value = true
 	fetchMeetingTypes()
 		.then((types) => {
@@ -50,17 +70,20 @@ function openCreateDialog() {
 		.catch(() => {
 			meetingTypes.value = []
 		})
+		.finally(() => {
+			typesLoaded.value = true
+		})
 }
 
 async function submitCreate() {
 	createError.value = null
-	if (!newTitle.value.trim() || !newStartDate.value) {
-		createError.value = 'Bitte Titel und Beginn angeben.'
+	if (!newStartDate.value || !newStartTime.value || !newTypeId.value) {
+		createError.value = 'Bitte Datum, Uhrzeit und Typ angeben.'
 		return
 	}
 	creating.value = true
 	try {
-		const meeting = await createMeeting(newTitle.value.trim(), toApiDateTime(newStartDate.value), newTypeId.value)
+		const meeting = await createMeeting(toApiDateTime(newStartDate.value, newStartTime.value), newTypeId.value)
 		createDialogOpen.value = false
 		await loadMeetings()
 		router.push({ name: 'meeting', params: { id: meeting.id } })
@@ -137,34 +160,51 @@ onMounted(loadMeetings)
 				<NcNoteCard v-if="createError" type="error">
 					{{ createError }}
 				</NcNoteCard>
-				<NcTextField v-model="newTitle" label="Titel" :disabled="creating" />
-				<label class="datetime-label">
-					Beginn
-					<NcDateTimePicker
-						v-model="newStartDate"
-						type="datetime"
-						aria-label="Beginn"
-						:disabled="creating"
-						placeholder="Datum und Uhrzeit wählen" />
-				</label>
-				<label v-if="meetingTypes.length" class="select-label">
-					Typ (optional)
-					<select v-model="newTypeId" class="user-select" :disabled="creating">
-						<option :value="null">
-							– kein Typ –
+				<label class="select-label">
+					Sitzungstype
+					<select v-model="newTypeId" class="user-select" :disabled="creating || !meetingTypes.length">
+						<option :value="null" disabled>
+							Sitzungstype wählen …
 						</option>
 						<option v-for="t in meetingTypes" :key="t.id" :value="t.id">
 							{{ t.name }}
 						</option>
 					</select>
 				</label>
+				<p v-if="typesLoaded && !meetingTypes.length" class="type-hint">
+					Es sind noch keine Sitzungstypen angelegt. Bitte legen Sie zuerst einen Typ unter Administration → Sitzungen an.
+				</p>
+				<label class="datetime-label">
+					Datum
+					<NcDateTimePicker
+						v-model="newStartDate"
+						type="date"
+						aria-label="Datum"
+						:disabled="creating"
+						append-to-body
+						placeholder="Datum wählen" />
+				</label>
+				<label class="datetime-label">
+					Uhrzeit
+					<NcDateTimePicker
+						v-model="newStartTime"
+						type="time"
+						aria-label="Uhrzeit"
+						:disabled="creating"
+						:minute-step="5"
+						append-to-body
+						placeholder="Uhrzeit wählen" />
+				</label>
+				<p v-if="generatedName" class="type-hint">
+					Name der Sitzung: {{ generatedName }}
+				</p>
 				<p v-if="selectedType" class="type-hint">
-					{{ selectedType.items.length }} Standard-Tagesordnungspunkt(e) werden übernommen<span v-if="selectedType.defaultLocation">, Ort: {{ selectedType.defaultLocation }}</span>.
+					{{ selectedType.items.length }} Standard-Tagesordnungspunkt(e) werden übernommen<span v-if="selectedType.defaultLocation">, Ort: {{ selectedType.defaultLocation }}</span><span v-if="selectedType.defaultTime">, Beginn: {{ selectedType.defaultTime.slice(0, 5) }}</span>.
 				</p>
 				<NcButton
 					variant="primary"
 					type="submit"
-					:disabled="creating || !newTitle.trim() || !newStartDate">
+					:disabled="creating || !newStartDate || !newStartTime || !newTypeId">
 					Sitzung erstellen
 				</NcButton>
 			</form>
@@ -194,7 +234,20 @@ onMounted(loadMeetings)
 	display: flex;
 	flex-direction: column;
 	gap: 12px;
-	min-width: 300px;
+	min-width: 320px;
+	/* NcDialog's content wrappers have no bottom padding */
+	padding-bottom: 16px;
+}
+
+.datetime-label {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	font-size: 13px;
+}
+
+.datetime-label :deep(.dp__main) {
+	width: 100%;
 }
 
 .select-label {
@@ -220,12 +273,5 @@ onMounted(loadMeetings)
 	margin: 0;
 	font-size: 12px;
 	color: var(--color-text-maxcontrast);
-}
-
-.datetime-label {
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
-	font-size: 13px;
 }
 </style>

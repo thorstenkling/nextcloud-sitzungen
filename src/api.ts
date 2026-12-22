@@ -1,4 +1,4 @@
-import axios from '@nextcloud/axios'
+import axios, { isAxiosError } from '@nextcloud/axios'
 import { generateUrl } from '@nextcloud/router'
 
 const apiUrl = (path: string) => generateUrl('/apps/sitzungen/api/v1' + path)
@@ -67,6 +67,7 @@ export interface MeetingType {
 	id: number
 	name: string
 	defaultLocation: string | null
+	defaultTime: string | null
 	position: number
 	items: TypeItem[]
 }
@@ -101,7 +102,7 @@ export interface MeetingDetails {
  * @param e the caught error
  */
 export function errorMessage(e: unknown): string {
-	if (axios.isAxiosError(e)) {
+	if (isAxiosError(e)) {
 		const data = e.response?.data as { message?: string } | undefined
 		if (data?.message) {
 			return data.message
@@ -119,8 +120,8 @@ export async function fetchMeetings(): Promise<Meeting[]> {
 	return data
 }
 
-export async function createMeeting(title: string, startDate: string, typeId?: number | null): Promise<Meeting> {
-	const { data } = await axios.post(apiUrl('/meetings'), { title, startDate, typeId: typeId ?? null })
+export async function createMeeting(startDate: string, typeId: number): Promise<Meeting> {
+	const { data } = await axios.post(apiUrl('/meetings'), { startDate, typeId })
 	return data
 }
 
@@ -179,18 +180,19 @@ export async function fetchChairGroupUsers(): Promise<ChairGroupUser[]> {
 }
 
 /**
- * Convert a Date from NcDateTimePicker to the API datetime format.
+ * Combine the date picker and time picker values into the API datetime format.
  *
- * The picker binds the selected wall-clock time as the Date's UTC components
- * (its value is "tied to UTC"; timezone conversion is up to the app), and the
+ * Both pickers bind the selected wall-clock time as the Date's UTC components
+ * (their value is "tied to UTC"; timezone conversion is up to the app), and the
  * backend stores naive wall time, so the UTC components are sent as-is.
  *
  * @param date the picked date
+ * @param time the picked time
  */
-export function toApiDateTime(date: Date): string {
+export function toApiDateTime(date: Date, time: Date): string {
 	const pad = (n: number) => String(n).padStart(2, '0')
 	return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`
-		+ ` ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`
+		+ ` ${pad(time.getUTCHours())}:${pad(time.getUTCMinutes())}:${pad(time.getUTCSeconds())}`
 }
 
 export async function fetchSettings(): Promise<Settings> {
@@ -208,13 +210,13 @@ export async function fetchMeetingTypes(): Promise<MeetingType[]> {
 	return data
 }
 
-export async function createType(name: string, defaultLocation: string | null): Promise<MeetingType> {
-	const { data } = await axios.post(apiUrl('/settings/types'), { name, defaultLocation })
+export async function createType(name: string, defaultLocation: string | null, defaultTime: string | null = null): Promise<MeetingType> {
+	const { data } = await axios.post(apiUrl('/settings/types'), { name, defaultLocation, defaultTime })
 	return data
 }
 
-export async function updateType(id: number, name: string, defaultLocation: string | null): Promise<MeetingType> {
-	const { data } = await axios.put(apiUrl(`/settings/types/${id}`), { name, defaultLocation })
+export async function updateType(id: number, name: string, defaultLocation: string | null, defaultTime: string | null): Promise<MeetingType> {
+	const { data } = await axios.put(apiUrl(`/settings/types/${id}`), { name, defaultLocation, defaultTime })
 	return data
 }
 

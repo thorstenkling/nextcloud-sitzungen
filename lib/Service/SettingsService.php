@@ -140,14 +140,16 @@ class SettingsService {
 	 * @throws \InvalidArgumentException
 	 * @throws \OCP\DB\Exception
 	 */
-	public function createType(string $name, ?string $defaultLocation): array {
+	public function createType(string $name, ?string $defaultLocation, ?string $defaultTime = null): array {
 		$name = $this->validateName($name);
 		$defaultLocation = $this->validateLocation($defaultLocation);
+		$defaultTime = $this->validateTime($defaultTime);
 
 		$now = new \DateTime('now');
 		$type = new MeetingType();
 		$type->setName($name);
 		$type->setDefaultLocation($defaultLocation);
+		$type->setDefaultTime($defaultTime);
 		$type->setPosition($this->meetingTypeMapper->getMaxPosition() + 1);
 		$type->setCreatedAt($now);
 		$type->setUpdatedAt($now);
@@ -161,10 +163,11 @@ class SettingsService {
 	 * @throws DoesNotExistException
 	 * @throws \OCP\DB\Exception
 	 */
-	public function updateType(int $id, string $name, ?string $defaultLocation): array {
+	public function updateType(int $id, string $name, ?string $defaultLocation, ?string $defaultTime = null): array {
 		$type = $this->meetingTypeMapper->findById($id);
 		$type->setName($this->validateName($name));
 		$type->setDefaultLocation($this->validateLocation($defaultLocation));
+		$type->setDefaultTime($this->validateTime($defaultTime));
 		$type->setUpdatedAt(new \DateTime('now'));
 
 		return $this->typeToArray($this->meetingTypeMapper->update($type));
@@ -310,5 +313,26 @@ class SettingsService {
 		}
 
 		return $defaultLocation;
+	}
+
+	/**
+	 * Normalizes an optional default time to 'HH:MM:SS'.
+	 *
+	 * @throws \InvalidArgumentException
+	 */
+	private function validateTime(?string $defaultTime): ?string {
+		if ($defaultTime === null) {
+			return null;
+		}
+		$defaultTime = trim($defaultTime);
+		if ($defaultTime === '') {
+			return null;
+		}
+		if (!preg_match('/^([01]?\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/', $defaultTime, $matches)) {
+			throw new \InvalidArgumentException('Invalid default time');
+		}
+		$parts = array_map('intval', explode(':', $defaultTime));
+
+		return sprintf('%02d:%02d:%02d', $parts[0], $parts[1], $parts[2] ?? 0);
 	}
 }

@@ -53,11 +53,12 @@ class SettingsController extends Controller {
 	/**
 	 * @param string $name
 	 * @param ?string $defaultLocation
+	 * @param ?string $defaultTime optional default start time ('HH:MM' or 'HH:MM:SS')
 	 * @return DataResponse<Http::STATUS_CREATED, array<string, mixed>, array{}>|DataResponse<Http::STATUS_BAD_REQUEST, array{message: string}, array{}>
 	 */
-	public function typeCreate(string $name, ?string $defaultLocation = null): DataResponse {
+	public function typeCreate(string $name, ?string $defaultLocation = null, ?string $defaultTime = null): DataResponse {
 		try {
-			return new DataResponse($this->settingsService->createType($name, $defaultLocation), Http::STATUS_CREATED);
+			return new DataResponse($this->settingsService->createType($name, $defaultLocation, $defaultTime), Http::STATUS_CREATED);
 		} catch (\InvalidArgumentException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		}
@@ -67,11 +68,12 @@ class SettingsController extends Controller {
 	 * @param int $id
 	 * @param string $name
 	 * @param ?string $defaultLocation
+	 * @param ?string $defaultTime optional default start time ('HH:MM' or 'HH:MM:SS')
 	 * @return DataResponse<Http::STATUS_OK, array<string, mixed>, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{message: string}, array{}>
 	 */
-	public function typeUpdate(int $id, string $name, ?string $defaultLocation = null): DataResponse {
+	public function typeUpdate(int $id, string $name, ?string $defaultLocation = null, ?string $defaultTime = null): DataResponse {
 		try {
-			return new DataResponse($this->settingsService->updateType($id, $name, $defaultLocation));
+			return new DataResponse($this->settingsService->updateType($id, $name, $defaultLocation, $defaultTime));
 		} catch (DoesNotExistException) {
 			return new DataResponse(['message' => 'Type not found'], Http::STATUS_NOT_FOUND);
 		} catch (\InvalidArgumentException $e) {

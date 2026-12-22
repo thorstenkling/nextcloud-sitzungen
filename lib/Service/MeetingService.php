@@ -53,16 +53,19 @@ class MeetingService {
 	 * @throws \InvalidArgumentException if the meeting type does not exist
 	 * @throws \OCP\DB\Exception
 	 */
-	public function createMeeting(string $title, \DateTime $startDate, ?\DateTime $endDate, ?int $typeId = null): Meeting {
+	public function createMeeting(\DateTime $startDate, ?\DateTime $endDate, int $typeId): Meeting {
 		$userId = $this->roleService->requireBoardMember();
 
-		$type = null;
-		if ($typeId !== null) {
-			try {
-				$type = $this->meetingTypeMapper->findById($typeId);
-			} catch (DoesNotExistException) {
-				throw new \InvalidArgumentException('Unknown meeting type');
-			}
+		try {
+			$type = $this->meetingTypeMapper->findById($typeId);
+		} catch (DoesNotExistException) {
+			throw new \InvalidArgumentException('Unknown meeting type');
+		}
+
+		// the title is generated from the start date and the type name
+		$title = $startDate->format('Ymd') . ' ' . $type->getName();
+		if (mb_strlen($title) > 256) {
+			throw new \InvalidArgumentException('Generated title too long');
 		}
 
 		$now = new \DateTime('now');
@@ -77,28 +80,24 @@ class MeetingService {
 		$meeting->setCreatedBy($userId);
 		$meeting->setCreatedAt($now);
 		$meeting->setUpdatedAt($now);
-		if ($type !== null) {
-			$meeting->setTypeId($type->getId());
-			if ($type->getDefaultLocation() !== null && trim($type->getDefaultLocation()) !== '') {
-				$meeting->setLocation($type->getDefaultLocation());
-			}
+		$meeting->setTypeId($type->getId());
+		if ($type->getDefaultLocation() !== null && trim($type->getDefaultLocation()) !== '') {
+			$meeting->setLocation($type->getDefaultLocation());
 		}
 
 		$meeting = $this->meetingMapper->insert($meeting);
 
 		// prepopulate the agenda with the type's default items
-		if ($type !== null) {
-			$position = 0;
-			foreach ($this->typeItemMapper->findByTypeId($type->getId()) as $defaultItem) {
-				$item = new AgendaItem();
-				$item->setMeetingId($meeting->getId());
-				$item->setTitle($defaultItem->getTitle());
-				$item->setPosition($position++);
-				$item->setCreatedBy($userId);
-				$item->setCreatedAt($now);
-				$item->setUpdatedAt($now);
-				$this->agendaItemMapper->insert($item);
-			}
+		$position = 0;
+		foreach ($this->typeItemMapper->findByTypeId($type->getId()) as $defaultItem) {
+			$item = new AgendaItem();
+			$item->setMeetingId($meeting->getId());
+			$item->setTitle($defaultItem->getTitle());
+			$item->setPosition($position++);
+			$item->setCreatedBy($userId);
+			$item->setCreatedAt($now);
+			$item->setUpdatedAt($now);
+			$this->agendaItemMapper->insert($item);
 		}
 
 		return $meeting;

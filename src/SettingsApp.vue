@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { nextTick, onMounted, ref } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
+import NcDateTimePicker from '@nextcloud/vue/components/NcDateTimePicker'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import {
@@ -35,6 +36,10 @@ const savingScalars = ref(false)
 const newTypeName = ref('')
 const newItemTitles = ref<Record<number, string>>({})
 
+// Last persisted default time per type, to avoid duplicate saves
+// (the picker emits several events per interaction)
+const savedTimes = ref<Record<number, string | null>>({})
+
 // Drag & drop state, same handle-arming pattern as the agenda items
 const typeDragArmed = ref<number | null>(null)
 const typeDragIndex = ref<number | null>(null)
@@ -51,6 +56,9 @@ async function load(silent = false) {
 	}
 	try {
 		const s = await fetchSettings()
+		for (const t of s.types) {
+			savedTimes.value[t.id] = t.defaultTime
+		}
 		settings.value = s
 		if (!silent) {
 			chairGroup.value = s.chairGroup
@@ -130,7 +138,7 @@ async function submitType() {
 		return
 	}
 	await runAction('typeCreate', async () => {
-		await createType(name, null)
+		await createType(name, null, null)
 		newTypeName.value = ''
 	})
 }
@@ -139,7 +147,42 @@ async function saveType(type: MeetingType) {
 	if (busy.value !== null) {
 		return
 	}
-	await runAction('typeUpdate', () => updateType(type.id, type.name, type.defaultLocation))
+	await runAction('typeUpdate', () => updateType(type.id, type.name, type.defaultLocation, type.defaultTime))
+}
+
+// Model value for the time picker: the API time ('HH:MM:SS') as a UTC-tied Date
+function typeTimeDate(type: MeetingType): Date | null {
+	if (!type.defaultTime) {
+		return null
+	}
+	const [hours, minutes] = type.defaultTime.split(':').map(Number)
+	return new Date(Date.UTC(1970, 0, 1, hours, minutes))
+}
+
+function toTimeString(value: Date | [Date, Date] | null): string | null {
+	const date = Array.isArray(value) ? value[0] : value
+	if (!(date instanceof Date)) {
+		return null
+	}
+	const pad = (n: number) => String(n).padStart(2, '0')
+	return `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`
+}
+
+function onTypeTimeInput(type: MeetingType, value: Date | [Date, Date] | null) {
+	type.defaultTime = toTimeString(value)
+}
+
+// Save the default time; deduplicated because the picker emits several
+// events (update, closed, blur, text-submit) per interaction. Skipped while
+// another action is busy – a later event retries the save.
+async function saveTypeTime(type: MeetingType) {
+	await nextTick()
+	const time = type.defaultTime
+	if (busy.value !== null || savedTimes.value[type.id] === time) {
+		return
+	}
+	await saveType(type)
+	savedTimes.value[type.id] = time
 }
 
 async function removeType(type: MeetingType) {
@@ -325,8 +368,8 @@ onMounted(() => {
 			<section class="settings-section">
 				<h2>Sitzungstypen</h2>
 				<p class="hint">
-					Typen legen bei der Erstellung einer neuen Sitzung die Standard-Tagesordnung und den Standard-Ort fest.
-					Namen und Standard-Ort direkt in der Zeile bearbeiten (Übernehmen mit Enter oder Klick außerhalb).
+					Typen legen bei der Erstellung einer neuen Sitzung die Standard-Tagesordnung, den Standard-Ort und die Standard-Uhrzeit fest.
+					Namen, Standard-Ort und Standard-Uhrzeit direkt in der Zeile bearbeiten (Übernehmen mit Enter oder Klick außerhalb).
 				</p>
 				<ul class="settings-list">
 					<li v-for="(type, index) in settings.types" :key="type.id" class="type-entry">
@@ -342,25 +385,49 @@ onMounted(() => {
 							@drop="onTypeDrop($event, index)"
 							@dragend="resetTypeDrag"
 							@mouseup="typeDragArmed = null">
-							<input
-								v-model="type.name"
-								class="row-input name-input"
-								type="text"
-								maxlength="256"
-								aria-label="Typname"
-								:disabled="busy !== null"
-								@change="saveType(type)"
-								@keydown.enter.prevent="saveType(type)">
-							<input
-								v-model="type.defaultLocation"
-								class="row-input location-input"
-								type="text"
-								maxlength="256"
-								placeholder="Standard-Ort (optional)"
-								aria-label="Standard-Ort"
-								:disabled="busy !== null"
-								@change="saveType(type)"
-								@keydown.enter.prevent="saveType(type)">
+							<div class="type-fields">
+								<input
+									v-model="type.name"
+									class="row-input name-input"
+									type="text"
+									maxlength="256"
+									aria-label="Typname"
+									:disabled="busy !== null"
+									@change="saveType(type)"
+									@keydown.enter.prevent="saveType(type)">
+								<div class="type-meta">
+									<label class="meta-field">
+										<span>Ort:</span>
+										<input
+											v-model="type.defaultLocation"
+											class="row-input location-input"
+											type="text"
+											maxlength="256"
+											placeholder="–"
+											aria-label="Standard-Ort"
+											:disabled="busy !== null"
+											@change="saveType(type)"
+											@keydown.enter.prevent="saveType(type)">
+									</label>
+									<label class="meta-field">
+										<span>Beginn:</span>
+										<NcDateTimePicker
+											:model-value="typeTimeDate(type)"
+											type="time"
+											class="time-picker"
+											aria-label="Standard-Uhrzeit"
+											:disabled="busy !== null"
+											:clearable="true"
+											:minute-step="5"
+											placeholder="–"
+											@update:model-value="onTypeTimeInput(type, $event)"
+											@closed="saveTypeTime(type)"
+											@text-submit="saveTypeTime(type)"
+											@blur="saveTypeTime(type)"
+											@cleared="saveTypeTime(type)" />
+									</label>
+								</div>
+							</div>
 							<button
 								type="button"
 								class="icon-btn drag-handle"
@@ -638,16 +705,51 @@ onMounted(() => {
 	border-bottom: 1px solid var(--color-primary);
 }
 
-.name-input {
+.type-fields {
 	flex: 1 1 auto;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.name-input {
+	width: 100%;
 	min-width: 120px;
-	font-weight: 500;
+	font-size: 15px;
+	font-weight: 600;
+}
+
+.type-meta {
+	display: flex;
+	align-items: center;
+	gap: 24px;
+	font-size: 13px;
+	color: var(--color-text-maxcontrast);
+}
+
+.meta-field {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
 }
 
 .location-input {
-	flex: 0 1 240px;
-	min-width: 120px;
+	flex: 0 1 220px;
+	min-width: 80px;
 	color: var(--color-text-maxcontrast);
+}
+
+.time-picker {
+	width: 150px;
+}
+
+.time-picker :deep(input) {
+	width: 100%;
+	min-height: 0;
+	padding: 4px 8px;
+	font-size: 13px;
 }
 
 .item-title {

@@ -42,18 +42,16 @@ class MeetingController extends ApiController {
 	/**
 	 * Create a meeting
 	 *
-	 * @param string $title
 	 * @param string $startDate ISO 8601 datetime
 	 * @param ?string $endDate ISO 8601 datetime, optional
-	 * @param ?int $typeId meeting type, optional; applies its default location and agenda items
+	 * @param ?int $typeId meeting type, required; the title is generated from the start date and the type name, and the type's default location and agenda items are applied
 	 * @return DataResponse<Http::STATUS_CREATED, \OCA\Sitzungen\Db\Meeting, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
 	 */
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
-	public function create(string $title, string $startDate, ?string $endDate = null, ?int $typeId = null): DataResponse {
-		$title = trim($title);
-		if ($title === '' || mb_strlen($title) > 256) {
-			return new DataResponse(['message' => 'Invalid title'], Http::STATUS_BAD_REQUEST);
+	public function create(string $startDate, ?string $endDate = null, ?int $typeId = null): DataResponse {
+		if ($typeId === null) {
+			return new DataResponse(['message' => 'Meeting type required'], Http::STATUS_BAD_REQUEST);
 		}
 
 		try {
@@ -64,7 +62,7 @@ class MeetingController extends ApiController {
 		}
 
 		try {
-			$meeting = $this->meetingService->createMeeting($title, $start, $end, $typeId);
+			$meeting = $this->meetingService->createMeeting($start, $end, $typeId);
 			return new DataResponse($meeting, Http::STATUS_CREATED);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
