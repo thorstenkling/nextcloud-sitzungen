@@ -45,4 +45,14 @@ class ResolutionVoteMapper extends QBMapper {
 		$votes = $this->findEntities($qb);
 		return $votes[0] ?? null;
 	}
+
+	/**
+	 * @throws \OCP\DB\Exception
+	 */
+	public function deleteByResolutionId(int $resolutionId): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->delete($this->getTableName())
+			->where($qb->expr()->eq('resolution_id', $qb->createNamedParameter($resolutionId, IQueryBuilder::PARAM_INT)));
+		$qb->executeStatement();
+	}
 }

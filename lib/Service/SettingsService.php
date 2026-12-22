@@ -243,6 +243,20 @@ class SettingsService {
 	}
 
 	/**
+	 * @return array<string, mixed>
+	 * @throws \InvalidArgumentException
+	 * @throws DoesNotExistException
+	 * @throws \OCP\DB\Exception
+	 */
+	public function updateItem(int $id, string $title): array {
+		$item = $this->typeItemMapper->findById($id);
+		$item->setTitle($this->validateName($title));
+		$item->setUpdatedAt(new \DateTime('now'));
+
+		return $this->typeItemMapper->update($item)->jsonSerialize();
+	}
+
+	/**
 	 * @param int[] $ids exact permutation of the type's item ids, in the new order
 	 * @return array<int, array<string, mixed>>
 	 * @throws \InvalidArgumentException

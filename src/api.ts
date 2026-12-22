@@ -39,6 +39,7 @@ export interface AgendaItem {
 	position: number
 	createdBy: string
 	createdByDisplayName?: string
+	fromTypeDefault: boolean
 	createdAt: string
 	updatedAt: string
 	protocolEntries?: ProtocolEntry[]
@@ -130,6 +131,10 @@ export async function fetchMeeting(id: number): Promise<MeetingDetails> {
 	return data
 }
 
+export async function deleteMeeting(id: number): Promise<void> {
+	await axios.delete(apiUrl(`/meetings/${id}`))
+}
+
 export async function addAgendaItem(meetingId: number, title: string, position?: number): Promise<AgendaItem> {
 	const { data } = await axios.post(apiUrl(`/meetings/${meetingId}/agenda-items`), { title, position })
 	return data
@@ -137,6 +142,11 @@ export async function addAgendaItem(meetingId: number, title: string, position?:
 
 export async function deleteAgendaItem(id: number): Promise<void> {
 	await axios.delete(apiUrl(`/agenda-items/${id}`))
+}
+
+export async function updateAgendaItem(id: number, title: string): Promise<AgendaItem> {
+	const { data } = await axios.put(apiUrl(`/agenda-items/${id}`), { title })
+	return data
 }
 
 export async function reorderAgendaItems(meetingId: number, ids: number[]): Promise<AgendaItem[]> {
@@ -236,6 +246,11 @@ export async function createTypeItem(typeId: number, title: string): Promise<Typ
 
 export async function deleteTypeItem(id: number): Promise<void> {
 	await axios.delete(apiUrl(`/settings/items/${id}`))
+}
+
+export async function updateTypeItem(id: number, title: string): Promise<TypeItem> {
+	const { data } = await axios.put(apiUrl(`/settings/items/${id}`), { title })
+	return data
 }
 
 export async function reorderTypeItems(typeId: number, ids: number[]): Promise<TypeItem[]> {

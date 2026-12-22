@@ -50,7 +50,9 @@ class AgendaItemService {
 	}
 
 	/**
-	 * Edit title and/or position (reordering). Chair only.
+	 * Edit title and/or position. The item's creator can edit the title of
+	 * their own items, the chair can edit any item. Position changes are
+	 * chair only.
 	 *
 	 * @throws ForbiddenException
 	 * @throws \OCP\AppFramework\Db\DoesNotExistException
@@ -58,9 +60,21 @@ class AgendaItemService {
 	 * @throws \OCP\DB\Exception
 	 */
 	public function updateItem(int $id, ?string $title, ?int $position): AgendaItem {
-		$this->roleService->requireChair();
+		$userId = $this->roleService->getCurrentUserId();
+		if ($userId === null) {
+			throw new ForbiddenException('Login required');
+		}
 
 		$item = $this->agendaItemMapper->findById($id);
+		$isChair = $this->roleService->isChair();
+
+		if ($position !== null && !$isChair) {
+			throw new ForbiddenException('Only the chair can change the position');
+		}
+		if ($title !== null && !$isChair && $item->getCreatedBy() !== $userId) {
+			throw new ForbiddenException('Only the item creator or the chair can edit this item');
+		}
+
 		if ($title !== null) {
 			$item->setTitle($title);
 		}

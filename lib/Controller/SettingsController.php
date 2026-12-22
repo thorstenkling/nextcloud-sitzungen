@@ -135,6 +135,21 @@ class SettingsController extends Controller {
 	}
 
 	/**
+	 * @param int $id item id
+	 * @param string $title
+	 * @return DataResponse<Http::STATUS_OK, array<string, mixed>, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{message: string}, array{}>
+	 */
+	public function itemUpdate(int $id, string $title): DataResponse {
+		try {
+			return new DataResponse($this->settingsService->updateItem($id, $title));
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Item not found'], Http::STATUS_NOT_FOUND);
+		} catch (\InvalidArgumentException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		}
+	}
+
+	/**
 	 * @param int $id type id
 	 * @param int[] $ids
 	 * @return DataResponse<Http::STATUS_OK, array<int, array<string, mixed>>, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{message: string}, array{}>

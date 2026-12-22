@@ -15,6 +15,7 @@ import {
 	reorderTypes,
 	saveSettings,
 	updateType,
+	updateTypeItem,
 } from './api'
 import type { MeetingType, Settings, TypeItem } from './api'
 
@@ -202,6 +203,37 @@ async function submitItem(type: MeetingType) {
 
 async function removeItem(item: TypeItem) {
 	await runAction('itemDelete', () => deleteTypeItem(item.id))
+}
+
+// Inline title editing for default items (admin only, like deletion)
+const editingItemId = ref<number | null>(null)
+const editingItemTitle = ref('')
+
+async function startItemEdit(item: TypeItem) {
+	editingItemId.value = item.id
+	editingItemTitle.value = item.title
+	await nextTick()
+	const input = document.querySelector<HTMLInputElement>('.item-edit-input')
+	input?.focus()
+	input?.select()
+}
+
+function cancelItemEdit() {
+	editingItemId.value = null
+	editingItemTitle.value = ''
+}
+
+async function saveItemEdit(item: TypeItem) {
+	if (editingItemId.value !== item.id || busy.value !== null) {
+		return
+	}
+	const title = editingItemTitle.value.trim()
+	if (!title || title === item.title) {
+		cancelItemEdit()
+		return
+	}
+	cancelItemEdit()
+	await runAction('itemUpdate', () => updateTypeItem(item.id, title))
 }
 
 function armTypeDrag(type: MeetingType) {
@@ -477,7 +509,18 @@ onMounted(() => {
 								@dragend="resetItemDrag"
 								@mouseup="itemDragArmed = null">
 								<span class="pos">{{ itemIndex + 1 }}.</span>
-								<span class="item-title">{{ item.title }}</span>
+								<input
+									v-if="editingItemId === item.id"
+									v-model="editingItemTitle"
+									class="item-edit-input"
+									type="text"
+									maxlength="256"
+									aria-label="Punkt bearbeiten"
+									:disabled="busy !== null"
+									@keydown.enter.prevent="saveItemEdit(item)"
+									@keydown.esc.prevent="cancelItemEdit"
+									@blur="saveItemEdit(item)">
+								<span v-else class="item-title">{{ item.title }}</span>
 								<button
 									type="button"
 									class="icon-btn drag-handle"
@@ -494,6 +537,20 @@ onMounted(() => {
 										<circle cx="8" cy="8" r="1.5" />
 										<circle cx="2" cy="14" r="1.5" />
 										<circle cx="8" cy="14" r="1.5" />
+									</svg>
+								</button>
+								<button
+									type="button"
+									class="icon-btn edit-btn"
+									:title="`Punkt ${itemIndex + 1} bearbeiten`"
+									:disabled="busy !== null"
+									@click="startItemEdit(item)">
+									<svg width="16"
+										height="16"
+										viewBox="0 0 24 24"
+										fill="currentColor"
+										aria-hidden="true">
+										<path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" />
 									</svg>
 								</button>
 								<button
@@ -761,6 +818,21 @@ onMounted(() => {
 	font-size: 14px;
 }
 
+.item-edit-input {
+	flex: 1;
+	min-width: 0;
+	font-size: 14px;
+	color: var(--color-main-text);
+	background: transparent;
+	border: none;
+	border-bottom: 1px solid var(--color-primary);
+	padding: 2px 0;
+	outline: none;
+	/* reset Nextcloud core server.css global input width/min-height */
+	width: auto;
+	min-height: 0;
+}
+
 .icon-btn {
 	display: flex;
 	align-items: center;
@@ -790,6 +862,10 @@ onMounted(() => {
 
 .delete-btn:hover {
 	color: var(--color-error);
+}
+
+.edit-btn:hover {
+	color: var(--color-primary);
 }
 
 .new-item-wrapper {

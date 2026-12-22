@@ -34,6 +34,16 @@ class AgendaItemMapper extends QBMapper {
 	}
 
 	/**
+	 * @throws \OCP\DB\Exception
+	 */
+	public function deleteByMeetingId(int $meetingId): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->delete($this->getTableName())
+			->where($qb->expr()->eq('meeting_id', $qb->createNamedParameter($meetingId, IQueryBuilder::PARAM_INT)));
+		$qb->executeStatement();
+	}
+
+	/**
 	 * @throws \OCP\AppFramework\Db\DoesNotExistException
 	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
 	 * @throws \OCP\DB\Exception

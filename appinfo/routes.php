@@ -7,6 +7,7 @@ return [
 		['name' => 'meeting#index', 'url' => '/api/v1/meetings', 'verb' => 'GET'],
 		['name' => 'meeting#create', 'url' => '/api/v1/meetings', 'verb' => 'POST'],
 		['name' => 'meeting#show', 'url' => '/api/v1/meetings/{id}', 'verb' => 'GET'],
+		['name' => 'meeting#destroy', 'url' => '/api/v1/meetings/{id}', 'verb' => 'DELETE'],
 		['name' => 'meeting#finalize', 'url' => '/api/v1/meetings/{id}/finalize', 'verb' => 'POST'],
 		['name' => 'agenda_item#create', 'url' => '/api/v1/meetings/{id}/agenda-items', 'verb' => 'POST'],
 		['name' => 'agenda_item#update', 'url' => '/api/v1/agenda-items/{id}', 'verb' => 'PUT'],
@@ -43,6 +44,7 @@ return [
 		['name' => 'settings#typeReorder', 'url' => '/api/v1/settings/types/order', 'verb' => 'PUT'],
 		['name' => 'settings#itemCreate', 'url' => '/api/v1/settings/types/{id}/items', 'verb' => 'POST', 'requirements' => ['id' => '\d+']],
 		['name' => 'settings#itemDestroy', 'url' => '/api/v1/settings/items/{id}', 'verb' => 'DELETE', 'requirements' => ['id' => '\d+']],
+		['name' => 'settings#itemUpdate', 'url' => '/api/v1/settings/items/{id}', 'verb' => 'PUT', 'requirements' => ['id' => '\d+']],
 		['name' => 'settings#itemReorder', 'url' => '/api/v1/settings/types/{id}/items/order', 'verb' => 'PUT', 'requirements' => ['id' => '\d+']],
 		['name' => 'meeting_type#index', 'url' => '/api/v1/meeting-types', 'verb' => 'GET'],
 

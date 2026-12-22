@@ -53,7 +53,9 @@ class AgendaItemController extends ApiController {
 	}
 
 	/**
-	 * Edit an agenda item (title and/or position, reordering). Chair only.
+	 * Edit an agenda item (title and/or position, reordering). The item's
+	 * creator can edit the title of their own items, the chair can edit any
+	 * item. Position changes are chair only.
 	 *
 	 * @param int $id
 	 * @param ?string $title

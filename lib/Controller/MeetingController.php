@@ -268,4 +268,27 @@ class MeetingController extends ApiController {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_CONFLICT);
 		}
 	}
+
+	/**
+	 * Delete a meeting with all related data from all tables.
+	 * Only the meeting's creator and the chair may delete; meetings with an
+	 * approved protocol cannot be deleted anymore.
+	 *
+	 * @param int $id
+	 * @return DataResponse<Http::STATUS_OK, array{}, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN|Http::STATUS_CONFLICT, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function destroy(int $id): DataResponse {
+		try {
+			$this->meetingService->deleteMeeting($id);
+			return new DataResponse([]);
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (ConflictException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_CONFLICT);
+		}
+	}
 }

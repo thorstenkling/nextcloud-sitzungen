@@ -34,6 +34,16 @@ class ProtocolEntryMapper extends QBMapper {
 	}
 
 	/**
+	 * @throws \OCP\DB\Exception
+	 */
+	public function deleteByAgendaItemId(int $agendaItemId): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->delete($this->getTableName())
+			->where($qb->expr()->eq('agenda_item_id', $qb->createNamedParameter($agendaItemId, IQueryBuilder::PARAM_INT)));
+		$qb->executeStatement();
+	}
+
+	/**
 	 * @throws \OCP\AppFramework\Db\DoesNotExistException
 	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
 	 * @throws \OCP\DB\Exception

@@ -8,13 +8,19 @@ use OCA\Sitzungen\AppInfo\Application;
 use OCA\Sitzungen\Db\AgendaItem;
 use OCA\Sitzungen\Db\AgendaItemMapper;
 use OCA\Sitzungen\Db\AuditLog;
+use OCA\Sitzungen\Db\AuditLogMapper;
 use OCA\Sitzungen\Db\Meeting;
 use OCA\Sitzungen\Db\MeetingMapper;
 use OCA\Sitzungen\Db\MeetingTypeMapper;
+use OCA\Sitzungen\Db\ResolutionMapper;
+use OCA\Sitzungen\Db\ResolutionVoteMapper;
+use OCA\Sitzungen\Db\TodoAssigneeMapper;
+use OCA\Sitzungen\Db\TodoMapper;
 use OCA\Sitzungen\Db\TypeItemMapper;
 use OCA\Sitzungen\Db\ParticipantMapper;
 use OCA\Sitzungen\Db\ProtocolEntryMapper;
 use OCA\Sitzungen\Exception\ConflictException;
+use OCA\Sitzungen\Exception\ForbiddenException;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\IUserManager;
 use OCP\Notification\IManager;
@@ -35,6 +41,11 @@ class MeetingService {
 		private ProtocolPdfService $protocolPdfService,
 		private MeetingTypeMapper $meetingTypeMapper,
 		private TypeItemMapper $typeItemMapper,
+		private ResolutionMapper $resolutionMapper,
+		private ResolutionVoteMapper $resolutionVoteMapper,
+		private TodoMapper $todoMapper,
+		private TodoAssigneeMapper $todoAssigneeMapper,
+		private AuditLogMapper $auditLogMapper,
 	) {
 	}
 
@@ -95,12 +106,57 @@ class MeetingService {
 			$item->setTitle($defaultItem->getTitle());
 			$item->setPosition($position++);
 			$item->setCreatedBy($userId);
+			$item->setFromTypeDefault(true);
 			$item->setCreatedAt($now);
 			$item->setUpdatedAt($now);
 			$this->agendaItemMapper->insert($item);
 		}
 
 		return $meeting;
+	}
+
+	/**
+	 * Delete a meeting with all related data from all tables.
+	 * Only the meeting's creator and the chair may delete; meetings with an
+	 * approved protocol cannot be deleted anymore.
+	 *
+	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
+	 * @throws \OCA\Sitzungen\Exception\ConflictException if the protocol is approved
+	 * @throws \OCP\AppFramework\Db\DoesNotExistException
+	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
+	 * @throws \OCP\DB\Exception
+	 */
+	public function deleteMeeting(int $id): void {
+		$userId = $this->roleService->getCurrentUserId();
+		if ($userId === null) {
+			throw new ForbiddenException('Login required');
+		}
+
+		$meeting = $this->meetingMapper->findById($id);
+
+		if (!$this->roleService->isChair() && $meeting->getCreatedBy() !== $userId) {
+			throw new ForbiddenException('Only the meeting creator or the chair can delete this meeting');
+		}
+		if ($meeting->getProtocolStatus() === Meeting::PROTOCOL_STATUS_APPROVED) {
+			throw new ConflictException('A meeting with an approved protocol cannot be deleted');
+		}
+
+		// delete all related data, children first
+		foreach ($this->resolutionMapper->findByMeetingId($id) as $resolution) {
+			$this->resolutionVoteMapper->deleteByResolutionId($resolution->getId());
+			$this->resolutionMapper->delete($resolution);
+		}
+		foreach ($this->agendaItemMapper->findByMeetingId($id) as $item) {
+			foreach ($this->todoMapper->findByAgendaItemId($item->getId()) as $todo) {
+				$this->todoAssigneeMapper->deleteByTodoId($todo->getId());
+				$this->todoMapper->delete($todo);
+			}
+			$this->protocolEntryMapper->deleteByAgendaItemId($item->getId());
+		}
+		$this->agendaItemMapper->deleteByMeetingId($id);
+		$this->participantMapper->deleteByMeetingId($id);
+		$this->auditLogMapper->deleteByMeetingId($id);
+		$this->meetingMapper->delete($meeting);
 	}
 
 	/**

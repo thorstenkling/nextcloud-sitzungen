@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcDateTime from '@nextcloud/vue/components/NcDateTime'
+import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import {
 	addAgendaItem,
 	deleteAgendaItem,
+	deleteMeeting,
 	endMeeting,
 	errorMessage,
 	fetchChairGroupUsers,
@@ -18,11 +20,13 @@ import {
 	setLocation,
 	setMinuteTaker,
 	startMeeting,
+	updateAgendaItem,
 } from '../api'
 import type { AgendaItem, ChairGroupUser, MeetingDetails } from '../api'
 import { loadMeetings, meetingGroup } from '../store'
 
 const route = useRoute()
+const router = useRouter()
 
 const details = ref<MeetingDetails | null>(null)
 const loading = ref(true)
@@ -121,6 +125,63 @@ function optionsFor(current: string | null): ChairGroupUser[] {
 
 function canDelete(item: AgendaItem): boolean {
 	return isChair.value || item.createdBy === details.value?.permissions.userId
+}
+
+// Meeting deletion: creator or chair, but never once the protocol is approved
+const canDeleteMeeting = computed(() => {
+	const d = details.value
+	if (!d || d.meeting.protocolStatus === 'approved') {
+		return false
+	}
+	return isChair.value || d.meeting.createdBy === d.permissions.userId
+})
+
+const deleteDialogOpen = ref(false)
+
+async function confirmDeleteMeeting() {
+	deleteDialogOpen.value = false
+	actionError.value = null
+	busy.value = 'deleteMeeting'
+	try {
+		await deleteMeeting(meetingId())
+		await loadMeetings()
+		router.push(groupRoute.value)
+	} catch (e) {
+		actionError.value = errorMessage(e)
+	} finally {
+		busy.value = null
+	}
+}
+
+// Inline title editing, same authorization as deletion (creator or chair)
+const editingItemId = ref<number | null>(null)
+const editingTitle = ref('')
+
+async function startEdit(item: AgendaItem) {
+	editingItemId.value = item.id
+	editingTitle.value = item.title
+	await nextTick()
+	const input = document.querySelector<HTMLInputElement>('.agenda-edit-input')
+	input?.focus()
+	input?.select()
+}
+
+function cancelEdit() {
+	editingItemId.value = null
+	editingTitle.value = ''
+}
+
+async function saveEdit(item: AgendaItem) {
+	if (editingItemId.value !== item.id || busy.value !== null) {
+		return
+	}
+	const title = editingTitle.value.trim()
+	if (!title || title === item.title) {
+		cancelEdit()
+		return
+	}
+	cancelEdit()
+	await runAction('editItem', () => updateAgendaItem(item.id, title))
 }
 
 async function load(silent = false) {
@@ -297,25 +358,34 @@ watch(() => route.params.id, async () => {
 		</div>
 
 		<template v-if="details">
-			<section v-if="isChair" class="detail-section">
+			<section v-if="isChair || canDeleteMeeting" class="detail-section">
 				<div class="action-row">
+					<template v-if="isChair">
+						<NcButton
+							variant="primary"
+							:disabled="busy !== null || details.meeting.agendaFinalized"
+							@click="runAction('finalize', () => finalizeAgenda(meetingId()))">
+							Tagesordnung finalisieren
+						</NcButton>
+						<NcButton
+							variant="primary"
+							:disabled="busy !== null || details.meeting.status !== 'planned'"
+							@click="runAction('start', () => startMeeting(meetingId()))">
+							Sitzung starten
+						</NcButton>
+						<NcButton
+							variant="primary"
+							:disabled="busy !== null || details.meeting.status !== 'active'"
+							@click="runAction('end', () => endMeeting(meetingId()))">
+							Sitzung beenden
+						</NcButton>
+					</template>
 					<NcButton
-						variant="primary"
-						:disabled="busy !== null || details.meeting.agendaFinalized"
-						@click="runAction('finalize', () => finalizeAgenda(meetingId()))">
-						Tagesordnung finalisieren
-					</NcButton>
-					<NcButton
-						variant="primary"
-						:disabled="busy !== null || details.meeting.status !== 'planned'"
-						@click="runAction('start', () => startMeeting(meetingId()))">
-						Sitzung starten
-					</NcButton>
-					<NcButton
-						variant="primary"
-						:disabled="busy !== null || details.meeting.status !== 'active'"
-						@click="runAction('end', () => endMeeting(meetingId()))">
-						Sitzung beenden
+						v-if="canDeleteMeeting"
+						variant="error"
+						:disabled="busy !== null"
+						@click="deleteDialogOpen = true">
+						Sitzung löschen
 					</NcButton>
 				</div>
 			</section>
@@ -434,13 +504,26 @@ watch(() => route.params.id, async () => {
 						@dragend="resetDrag"
 						@mouseup="dragArmed = null">
 						<span class="pos">{{ index + 1 }}</span>
-						<span class="agenda-title">{{ item.title }}</span>
+						<input
+							v-if="editingItemId === item.id"
+							v-model="editingTitle"
+							class="agenda-edit-input"
+							type="text"
+							maxlength="256"
+							aria-label="Tagesordnungspunkt bearbeiten"
+							:disabled="busy !== null"
+							@keydown.enter.prevent="saveEdit(item)"
+							@keydown.esc.prevent="cancelEdit"
+							@blur="saveEdit(item)">
+						<span v-else class="agenda-title">{{ item.title }}</span>
 						<span class="meta">
-							{{ item.createdByDisplayName ?? item.createdBy }} ·
-							<NcDateTime
-								:timestamp="new Date(item.createdAt)"
-								:relative-time="false"
-								:format="dateTimeFormat" />
+							<template v-if="!item.fromTypeDefault">
+								{{ item.createdByDisplayName ?? item.createdBy }} ·
+								<NcDateTime
+									:timestamp="new Date(item.createdAt)"
+									:relative-time="false"
+									:format="dateTimeFormat" />
+							</template>
 						</span>
 						<button
 							v-if="isChair"
@@ -459,6 +542,20 @@ watch(() => route.params.id, async () => {
 								<circle cx="8" cy="8" r="1.5" />
 								<circle cx="2" cy="14" r="1.5" />
 								<circle cx="8" cy="14" r="1.5" />
+							</svg>
+						</button>
+						<button
+							v-if="canDelete(item)"
+							type="button"
+							class="icon-btn edit-btn"
+							:title="`Tagesordnungspunkt ${index + 1} bearbeiten`"
+							@click="startEdit(item)">
+							<svg width="16"
+								height="16"
+								viewBox="0 0 24 24"
+								fill="currentColor"
+								aria-hidden="true">
+								<path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" />
 							</svg>
 						</button>
 						<button
@@ -524,6 +621,28 @@ watch(() => route.params.id, async () => {
 				</p>
 			</section>
 		</template>
+
+		<NcDialog
+			:open="deleteDialogOpen"
+			name="Sitzung löschen"
+			:close-on-click-outside="true"
+			@update:open="deleteDialogOpen = $event">
+			<div class="delete-dialog">
+				<p>
+					Möchten Sie die Sitzung „{{ details?.meeting.title }}“ wirklich löschen?
+					Alle zugehörigen Daten (Tagesordnung, Protokoll, Teilnehmer, Beschlüsse und Todos)
+					werden unwiderruflich gelöscht.
+				</p>
+				<div class="delete-dialog-actions">
+					<NcButton variant="secondary" @click="deleteDialogOpen = false">
+						Abbrechen
+					</NcButton>
+					<NcButton variant="error" :disabled="busy !== null" @click="confirmDeleteMeeting">
+						Endgültig löschen
+					</NcButton>
+				</div>
+			</div>
+		</NcDialog>
 	</div>
 </template>
 
@@ -586,6 +705,23 @@ watch(() => route.params.id, async () => {
 	display: flex;
 	gap: 12px;
 	flex-wrap: wrap;
+}
+
+.delete-dialog {
+	padding: 4px;
+	min-width: 320px;
+	max-width: 480px;
+}
+
+.delete-dialog p {
+	margin: 0 0 16px;
+	line-height: 1.5;
+}
+
+.delete-dialog-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
 }
 
 .fields {
@@ -683,6 +819,21 @@ watch(() => route.params.id, async () => {
 	font-size: 14px;
 }
 
+.agenda-edit-input {
+	flex: 0 1 auto;
+	min-width: 120px;
+	font-size: 14px;
+	color: var(--color-main-text);
+	background: transparent;
+	border: none;
+	border-bottom: 1px solid var(--color-primary);
+	padding: 2px 0;
+	outline: none;
+	/* reset Nextcloud core server.css global input width/min-height */
+	width: auto;
+	min-height: 0;
+}
+
 .meta {
 	flex-shrink: 0;
 	margin-right: auto;
@@ -720,6 +871,10 @@ watch(() => route.params.id, async () => {
 
 .delete-btn:hover {
 	color: var(--color-error);
+}
+
+.edit-btn:hover {
+	color: var(--color-primary);
 }
 
 .new-item-wrapper {
