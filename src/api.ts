@@ -64,6 +64,8 @@ export interface AgendaItem {
 	id: number
 	meetingId: number
 	title: string
+	/** sanitized HTML rich text details of the line item */
+	details: string | null
 	position: number
 	createdBy: string
 	createdByDisplayName?: string
@@ -92,6 +94,8 @@ export interface TypeItem {
 	id: number
 	typeId: number
 	title: string
+	/** sanitized HTML rich text default details of the line item */
+	details: string | null
 	position: number
 }
 
@@ -179,6 +183,11 @@ export async function deleteAgendaItem(id: number): Promise<void> {
 
 export async function updateAgendaItem(id: number, title: string): Promise<AgendaItem> {
 	const { data } = await axios.put(apiUrl(`/agenda-items/${id}`), { title })
+	return data
+}
+
+export async function updateAgendaItemDetails(id: number, details: string): Promise<AgendaItem> {
+	const { data } = await axios.put(apiUrl(`/agenda-items/${id}`), { details })
 	return data
 }
 
@@ -377,6 +386,11 @@ export async function deleteTypeItem(id: number): Promise<void> {
 
 export async function updateTypeItem(id: number, title: string): Promise<TypeItem> {
 	const { data } = await axios.put(apiUrl(`/settings/items/${id}`), { title })
+	return data
+}
+
+export async function updateTypeItemDetails(id: number, details: string): Promise<TypeItem> {
+	const { data } = await axios.put(apiUrl(`/settings/items/${id}`), { details })
 	return data
 }
 

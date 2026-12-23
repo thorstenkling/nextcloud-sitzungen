@@ -56,19 +56,20 @@ class AgendaItemController extends ApiController {
 	}
 
 	/**
-	 * Edit an agenda item (title and/or position, reordering). The item's
-	 * creator can edit the title of their own items, the chair can edit any
-	 * item. Position changes are chair only.
+	 * Edit an agenda item (title, details and/or position, reordering). The
+	 * item's creator can edit the title and details of their own items, the
+	 * chair can edit any item. Position changes are chair only.
 	 *
 	 * @param int $id
 	 * @param ?string $title
 	 * @param ?int $position
+	 * @param ?string $details rich text (HTML) details of the line item
 	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\AgendaItem, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
 	 */
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
-	public function update(int $id, ?string $title = null, ?int $position = null): DataResponse {
-		if ($title === null && $position === null) {
+	public function update(int $id, ?string $title = null, ?int $position = null, ?string $details = null): DataResponse {
+		if ($title === null && $position === null && $details === null) {
 			return new DataResponse(['message' => 'Nichts zu aktualisieren'], Http::STATUS_BAD_REQUEST);
 		}
 		if ($title !== null) {
@@ -82,7 +83,7 @@ class AgendaItemController extends ApiController {
 		}
 
 		try {
-			$item = $this->agendaItemService->updateItem($id, $title, $position);
+			$item = $this->agendaItemService->updateItem($id, $title, $position, $details);
 			return new DataResponse($item);
 		} catch (DoesNotExistException) {
 			return new DataResponse(['message' => 'Tagesordnungspunkt nicht gefunden'], Http::STATUS_NOT_FOUND);

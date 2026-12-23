@@ -20,6 +20,7 @@ class AgendaItemService {
 		private AgendaItemMapper $agendaItemMapper,
 		private MeetingMapper $meetingMapper,
 		private RoleService $roleService,
+		private RichTextSanitizer $richTextSanitizer,
 	) {
 	}
 
@@ -79,16 +80,16 @@ class AgendaItemService {
 	}
 
 	/**
-	 * Edit title and/or position. The item's creator can edit the title of
-	 * their own items, the chair can edit any item. Position changes are
-	 * chair only.
+	 * Edit title, details and/or position. The item's creator can edit the
+	 * title and details of their own items, the chair can edit any item.
+	 * Position changes are chair only.
 	 *
 	 * @throws ForbiddenException
 	 * @throws \OCP\AppFramework\Db\DoesNotExistException
 	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
 	 * @throws \OCP\DB\Exception
 	 */
-	public function updateItem(int $id, ?string $title, ?int $position): AgendaItem {
+	public function updateItem(int $id, ?string $title, ?int $position, ?string $details = null): AgendaItem {
 		$userId = $this->roleService->getCurrentUserId();
 		if ($userId === null) {
 			throw new ForbiddenException('Anmeldung erforderlich');
@@ -102,12 +103,16 @@ class AgendaItemService {
 		if ($position !== null && !$isChair) {
 			throw new ForbiddenException('Nur die Sitzungsleitung kann die Position ändern');
 		}
-		if ($title !== null && !$isChair && $item->getCreatedBy() !== $userId) {
+		if (($title !== null || $details !== null) && !$isChair && $item->getCreatedBy() !== $userId) {
 			throw new ForbiddenException('Nur der Ersteller des Punktes oder die Sitzungsleitung kann diesen Punkt bearbeiten');
 		}
 
 		if ($title !== null) {
 			$item->setTitle($title);
+		}
+		if ($details !== null) {
+			$sanitized = trim($this->richTextSanitizer->sanitize($details));
+			$item->setDetails($sanitized === '' ? null : $sanitized);
 		}
 		if ($position !== null) {
 			$item->setPosition($position);

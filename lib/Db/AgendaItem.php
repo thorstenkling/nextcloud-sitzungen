@@ -11,6 +11,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setMeetingId(int $meetingId)
  * @method string getTitle()
  * @method void setTitle(string $title)
+ * @method ?string getDetails()
+ * @method void setDetails(?string $details)
  * @method int getPosition()
  * @method void setPosition(int $position)
  * @method string getCreatedBy()
@@ -28,6 +30,9 @@ class AgendaItem extends Entity implements \JsonSerializable {
 
 	/** @var ?string */
 	protected $title = null;
+
+	/** @var ?string sanitized HTML of the line item details */
+	protected $details = null;
 
 	/** @var ?int */
 	protected $position = null;
@@ -47,6 +52,7 @@ class AgendaItem extends Entity implements \JsonSerializable {
 	public function __construct() {
 		$this->addType('meetingId', 'int');
 		$this->addType('title', 'string');
+		$this->addType('details', 'string');
 		$this->addType('position', 'int');
 		$this->addType('createdBy', 'string');
 		$this->addType('fromTypeDefault', 'bool');
@@ -60,6 +66,7 @@ class AgendaItem extends Entity implements \JsonSerializable {
 			'id' => $this->getId(),
 			'meetingId' => $this->getMeetingId(),
 			'title' => $this->getTitle(),
+			'details' => $this->getDetails(),
 			'position' => $this->getPosition(),
 			'createdBy' => $this->getCreatedBy(),
 			'fromTypeDefault' => $this->getFromTypeDefault() ?? false,

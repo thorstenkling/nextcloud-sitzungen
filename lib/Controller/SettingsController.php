@@ -184,15 +184,19 @@ class SettingsController extends Controller {
 
 	/**
 	 * @param int $id item id
-	 * @param string $title
+	 * @param ?string $title
+	 * @param ?string $details optional rich text (HTML) default details of the line item
 	 * @return DataResponse<Http::STATUS_OK, array<string, mixed>, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
 	 */
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
-	public function itemUpdate(int $id, string $title): DataResponse {
+	public function itemUpdate(int $id, ?string $title = null, ?string $details = null): DataResponse {
+		if ($title === null && $details === null) {
+			return new DataResponse(['message' => 'Nichts zu aktualisieren'], Http::STATUS_BAD_REQUEST);
+		}
 		try {
 			$this->roleService->requireChairOrAdmin();
-			return new DataResponse($this->settingsService->updateItem($id, $title));
+			return new DataResponse($this->settingsService->updateItem($id, $title, $details));
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		} catch (DoesNotExistException) {

@@ -3,6 +3,7 @@ import { nextTick, onMounted, ref } from 'vue'
 import NcDateTimePicker from '@nextcloud/vue/components/NcDateTimePicker'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import ProtocolEditor from '../components/ProtocolEditor.vue'
 import {
 	createType,
 	createTypeItem,
@@ -14,6 +15,7 @@ import {
 	reorderTypes,
 	updateType,
 	updateTypeItem,
+	updateTypeItemDetails,
 } from '../api'
 import type { MeetingType, Settings, TypeItem } from '../api'
 
@@ -179,6 +181,60 @@ async function saveItemEdit(item: TypeItem) {
 	}
 	cancelItemEdit()
 	await runAction('itemUpdate', () => updateTypeItem(item.id, title))
+}
+
+// Default rich text details per line item: shown/hidden via the eye
+// toggle, saved debounced after typing stops and immediately on blur.
+// Drafts are kept across background reloads so in-progress text is
+// never clobbered.
+const openDetails = ref<Record<number, boolean>>({})
+const detailsDrafts = ref<Record<number, string>>({})
+const detailsSaveTimers = new Map<number, ReturnType<typeof setTimeout>>()
+
+function detailsHtml(item: TypeItem): string {
+	return detailsDrafts.value[item.id] ?? item.details ?? ''
+}
+
+function toggleDetails(item: TypeItem) {
+	openDetails.value[item.id] = !openDetails.value[item.id]
+	if (openDetails.value[item.id] && detailsDrafts.value[item.id] === undefined) {
+		detailsDrafts.value[item.id] = item.details ?? ''
+	}
+}
+
+async function saveDetails(item: TypeItem) {
+	detailsSaveTimers.delete(item.id)
+	const html = (detailsDrafts.value[item.id] ?? '').trim()
+	// strip tags to detect an emptied editor; content that only
+	// contains an image is not empty
+	const isEmpty = html.replace(/<[^>]*>/g, '').trim() === '' && !/<img[\s>]/i.test(html)
+	try {
+		const updated = await updateTypeItemDetails(item.id, isEmpty ? '' : html)
+		item.details = updated.details
+		actionError.value = null
+	} catch (e) {
+		actionError.value = errorMessage(e)
+	}
+}
+
+function onDetailsUpdate(item: TypeItem, html: string) {
+	detailsDrafts.value[item.id] = html
+	const pending = detailsSaveTimers.get(item.id)
+	if (pending !== undefined) {
+		clearTimeout(pending)
+	}
+	detailsSaveTimers.set(item.id, setTimeout(() => {
+		saveDetails(item)
+	}, 1000))
+}
+
+function onDetailsSave(item: TypeItem) {
+	const pending = detailsSaveTimers.get(item.id)
+	if (pending !== undefined) {
+		clearTimeout(pending)
+		detailsSaveTimers.delete(item.id)
+		saveDetails(item)
+	}
 }
 
 function armTypeDrag(type: MeetingType) {
@@ -467,6 +523,21 @@ onMounted(() => {
 								</button>
 								<button
 									type="button"
+									class="icon-btn details-btn"
+									:class="{ 'is-open': openDetails[item.id] }"
+									:title="`Details zu Punkt ${itemIndex + 1} ${openDetails[item.id] ? 'ausblenden' : 'einblenden'}`"
+									:aria-expanded="openDetails[item.id] ?? false"
+									@click="toggleDetails(item)">
+									<svg width="16"
+										height="16"
+										viewBox="0 0 24 24"
+										fill="currentColor"
+										aria-hidden="true">
+										<path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z" />
+									</svg>
+								</button>
+								<button
+									type="button"
 									class="icon-btn delete-btn"
 									:title="`Punkt ${itemIndex + 1} löschen`"
 									@click="removeItem(item)">
@@ -478,6 +549,14 @@ onMounted(() => {
 										<path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
 									</svg>
 								</button>
+								<div v-if="openDetails[item.id]" class="item-details">
+									<ProtocolEditor
+										:model-value="detailsHtml(item)"
+										:editable="true"
+										@update:model-value="onDetailsUpdate(item, $event)"
+										@save="onDetailsSave(item)"
+										@error="actionError = $event" />
+								</div>
 							</li>
 							<li class="new-item-wrapper">
 								<div class="row new-item-row">
@@ -680,6 +759,20 @@ onMounted(() => {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	font-size: 14px;
+}
+
+/* the details editor wraps onto its own line below the item row */
+.item-row {
+	flex-wrap: wrap;
+}
+
+.item-details {
+	flex-basis: 100%;
+	margin: 6px 0 2px 32px;
+}
+
+.details-btn.is-open {
+	color: var(--color-primary);
 }
 
 .item-edit-input {

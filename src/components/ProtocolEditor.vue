@@ -14,8 +14,11 @@ const props = defineProps<{
 	 * Ensures a protocol entry exists on the server and returns its id.
 	 * Required before the first image upload: new entries are created
 	 * on demand because the upload endpoint needs an entry id.
+	 * Optional: without it the image toolbar button is hidden (used
+	 * when the editor edits something other than a protocol entry,
+	 * e.g. line item details).
 	 */
-	ensureEntry(): Promise<number>
+	ensureEntry?(): Promise<number>
 }>()
 
 const emit = defineEmits<{
@@ -122,7 +125,7 @@ async function onImagePicked(event: Event) {
 	const file = input.files?.[0]
 	// reset so picking the same file again triggers another change event
 	input.value = ''
-	if (!file) {
+	if (!file || !props.ensureEntry) {
 		return
 	}
 	uploading.value = true
@@ -251,6 +254,7 @@ async function onImagePicked(event: Event) {
 					Link
 				</button>
 				<button
+					v-if="ensureEntry"
 					type="button"
 					class="toolbar-btn"
 					title="Bild einfügen"

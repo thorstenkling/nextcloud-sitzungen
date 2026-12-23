@@ -107,6 +107,7 @@ class MeetingService {
 			$item = new AgendaItem();
 			$item->setMeetingId($meeting->getId());
 			$item->setTitle($defaultItem->getTitle());
+			$item->setDetails($defaultItem->getDetails());
 			$item->setPosition($position++);
 			$item->setCreatedBy($userId);
 			$item->setFromTypeDefault(true);

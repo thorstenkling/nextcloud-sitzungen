@@ -32,6 +32,7 @@ class SettingsService {
 		private TypeItemMapper $typeItemMapper,
 		private MeetingMapper $meetingMapper,
 		private RoleService $roleService,
+		private RichTextSanitizer $richTextSanitizer,
 	) {
 	}
 
@@ -252,9 +253,15 @@ class SettingsService {
 	 * @throws DoesNotExistException
 	 * @throws \OCP\DB\Exception
 	 */
-	public function updateItem(int $id, string $title): array {
+	public function updateItem(int $id, ?string $title, ?string $details = null): array {
 		$item = $this->typeItemMapper->findById($id);
-		$item->setTitle($this->validateName($title));
+		if ($title !== null) {
+			$item->setTitle($this->validateName($title));
+		}
+		if ($details !== null) {
+			$sanitized = trim($this->richTextSanitizer->sanitize($details));
+			$item->setDetails($sanitized === '' ? null : $sanitized);
+		}
 		$item->setUpdatedAt(new \DateTime('now'));
 
 		return $this->typeItemMapper->update($item)->jsonSerialize();

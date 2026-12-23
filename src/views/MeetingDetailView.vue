@@ -31,6 +31,7 @@ import {
 	setMinuteTaker,
 	startMeeting,
 	updateAgendaItem,
+	updateAgendaItemDetails,
 	updateProtocolEntry,
 	updateResolution,
 } from '../api'
@@ -446,6 +447,76 @@ function canDelete(item: AgendaItem): boolean {
 		return false
 	}
 	return isChair.value || item.createdBy === details.value?.permissions.userId
+}
+
+// Line item details (rich text): shown/hidden per TOP via the eye
+// toggle. The details are part of the Tagesordnung, so once the
+// meeting has started (or the agenda is finalized/approved) all
+// details are hidden and the toggle becomes inoperable grayed out.
+// Drafts are kept across background reloads so in-progress text is
+// never clobbered; saves are debounced and happen on blur.
+const openDetails = ref<Record<number, boolean>>({})
+const detailsDrafts = ref<Record<number, string>>({})
+const detailsSaveTimers = new Map<number, ReturnType<typeof setTimeout>>()
+
+const detailsLocked = computed(() => !isPlanned.value || agendaReadOnly.value || isApproved.value)
+
+function detailsHtml(item: AgendaItem): string {
+	return detailsDrafts.value[item.id] ?? item.details ?? ''
+}
+
+// Same permission as title editing: the item's creator or the chair,
+// while the agenda is still editable.
+function canEditDetails(item: AgendaItem): boolean {
+	if (detailsLocked.value) {
+		return false
+	}
+	return isChair.value || item.createdBy === details.value?.permissions.userId
+}
+
+function toggleDetails(item: AgendaItem) {
+	if (detailsLocked.value) {
+		return
+	}
+	openDetails.value[item.id] = !openDetails.value[item.id]
+	if (openDetails.value[item.id] && detailsDrafts.value[item.id] === undefined) {
+		detailsDrafts.value[item.id] = item.details ?? ''
+	}
+}
+
+async function saveDetails(item: AgendaItem) {
+	detailsSaveTimers.delete(item.id)
+	const html = (detailsDrafts.value[item.id] ?? '').trim()
+	// strip tags to detect an emptied editor; content that only
+	// contains an image is not empty
+	const isEmpty = html.replace(/<[^>]*>/g, '').trim() === '' && !/<img[\s>]/i.test(html)
+	try {
+		const updated = await updateAgendaItemDetails(item.id, isEmpty ? '' : html)
+		item.details = updated.details
+		actionError.value = null
+	} catch (e) {
+		actionError.value = errorMessage(e)
+	}
+}
+
+function onDetailsUpdate(item: AgendaItem, html: string) {
+	detailsDrafts.value[item.id] = html
+	const pending = detailsSaveTimers.get(item.id)
+	if (pending !== undefined) {
+		clearTimeout(pending)
+	}
+	detailsSaveTimers.set(item.id, setTimeout(() => {
+		saveDetails(item)
+	}, 1000))
+}
+
+function onDetailsSave(item: AgendaItem) {
+	const pending = detailsSaveTimers.get(item.id)
+	if (pending !== undefined) {
+		clearTimeout(pending)
+		detailsSaveTimers.delete(item.id)
+		saveDetails(item)
+	}
 }
 
 // Meeting deletion: creator or chair, but never once the protocol is approved
@@ -1040,6 +1111,22 @@ watch(() => route.params.id, async () => {
 							</svg>
 						</button>
 						<button
+							type="button"
+							class="icon-btn details-btn"
+							:class="{ 'is-open': openDetails[item.id] && !detailsLocked }"
+							:title="detailsLocked ? 'Details sind gesperrt, sobald die Sitzung gestartet ist' : `Details zu TOP ${index + 1} ${openDetails[item.id] ? 'ausblenden' : 'einblenden'}`"
+							:disabled="detailsLocked"
+							:aria-expanded="openDetails[item.id] ?? false"
+							@click="toggleDetails(item)">
+							<svg width="16"
+								height="16"
+								viewBox="0 0 24 24"
+								fill="currentColor"
+								aria-hidden="true">
+								<path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z" />
+							</svg>
+						</button>
+						<button
 							v-if="canDelete(item)"
 							type="button"
 							class="icon-btn delete-btn"
@@ -1053,6 +1140,14 @@ watch(() => route.params.id, async () => {
 								<path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
 							</svg>
 						</button>
+						<div v-if="openDetails[item.id] && !detailsLocked" class="agenda-item-details">
+							<ProtocolEditor
+								:model-value="detailsHtml(item)"
+								:editable="canEditDetails(item)"
+								@update:model-value="onDetailsUpdate(item, $event)"
+								@save="onDetailsSave(item)"
+								@error="actionError = $event" />
+						</div>
 					</li>
 					<li v-if="!agendaReadOnly && !isApproved" class="new-item-wrapper">
 						<div class="agenda-row new-item-row">
@@ -1364,6 +1459,8 @@ watch(() => route.params.id, async () => {
 	border-radius: var(--border-radius-large);
 	margin-bottom: 6px;
 	background: var(--color-main-background);
+	/* the details editor wraps onto its own line below the row */
+	flex-wrap: wrap;
 }
 
 .agenda-row.dragging {
@@ -1446,6 +1543,20 @@ watch(() => route.params.id, async () => {
 
 .edit-btn:hover {
 	color: var(--color-primary);
+}
+
+.agenda-item-details {
+	flex-basis: 100%;
+	margin: 6px 0 2px 32px;
+}
+
+.details-btn.is-open {
+	color: var(--color-primary);
+}
+
+.details-btn:disabled {
+	opacity: 0.4;
+	cursor: default;
 }
 
 .new-item-wrapper {
