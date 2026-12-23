@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OCA\Sitzungen\Controller;
 
+use OCA\Sitzungen\Exception\ConflictException;
 use OCA\Sitzungen\Exception\ForbiddenException;
 use OCA\Sitzungen\Service\ResolutionService;
 use OCP\AppFramework\ApiController;
@@ -29,11 +30,12 @@ class ResolutionController extends ApiController {
 	 * @param int $id agenda item id
 	 * @param string $title
 	 * @param ?string $description optional
-	 * @return DataResponse<Http::STATUS_CREATED, \OCA\Sitzungen\Db\Resolution, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 * @param ?string $result optional, unanimous|adopted|rejected
+	 * @return DataResponse<Http::STATUS_CREATED, \OCA\Sitzungen\Db\Resolution, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN|Http::STATUS_CONFLICT, array{message: string}, array{}>
 	 */
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
-	public function create(int $id, string $title, ?string $description = null): DataResponse {
+	public function create(int $id, string $title, ?string $description = null, ?string $result = null): DataResponse {
 		$title = trim($title);
 		if ($title === '' || mb_strlen($title) > 256) {
 			return new DataResponse(['message' => 'Ungültiger Titel'], Http::STATUS_BAD_REQUEST);
@@ -44,14 +46,24 @@ class ResolutionController extends ApiController {
 				$description = null;
 			}
 		}
+		if ($result !== null) {
+			$result = trim($result);
+			if ($result === '') {
+				$result = null;
+			}
+		}
 
 		try {
-			$resolution = $this->resolutionService->createResolution($id, $title, $description);
+			$resolution = $this->resolutionService->createResolution($id, $title, $description, $result);
 			return new DataResponse($resolution, Http::STATUS_CREATED);
 		} catch (DoesNotExistException) {
 			return new DataResponse(['message' => 'Tagesordnungspunkt nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (ConflictException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_CONFLICT);
+		} catch (\InvalidArgumentException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		}
 	}
 
@@ -131,8 +143,57 @@ class ResolutionController extends ApiController {
 			return new DataResponse(['message' => 'Beschluss nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (ConflictException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_CONFLICT);
 		} catch (\InvalidArgumentException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		}
+	}
+
+	/**
+	 * Update title, description and/or result of a resolution (any board member)
+	 *
+	 * @param int $id resolution id
+	 * @param ?string $title optional
+	 * @param ?string $description optional
+	 * @param ?string $result optional, unanimous|adopted|rejected
+	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\Resolution, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN|Http::STATUS_CONFLICT, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function update(int $id, ?string $title = null, ?string $description = null, ?string $result = null): DataResponse {
+		try {
+			$resolution = $this->resolutionService->updateResolution($id, $title, $description, $result);
+			return new DataResponse($resolution);
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Beschluss nicht gefunden'], Http::STATUS_NOT_FOUND);
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (ConflictException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_CONFLICT);
+		} catch (\InvalidArgumentException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		}
+	}
+
+	/**
+	 * Delete a resolution (any board member)
+	 *
+	 * @param int $id resolution id
+	 * @return DataResponse<Http::STATUS_OK, array{message: string}, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN|Http::STATUS_CONFLICT, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function destroy(int $id): DataResponse {
+		try {
+			$this->resolutionService->deleteResolution($id);
+			return new DataResponse(['message' => 'Beschluss gelöscht']);
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Beschluss nicht gefunden'], Http::STATUS_NOT_FOUND);
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (ConflictException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_CONFLICT);
 		}
 	}
 }

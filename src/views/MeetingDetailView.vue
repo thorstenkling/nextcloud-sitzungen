@@ -12,9 +12,11 @@ import {
 	addParticipant,
 	approveMeeting,
 	createProtocolEntry,
+	createResolution,
 	deleteAgendaItem,
 	deleteMeeting,
 	deleteProtocolEntry,
+	deleteResolution,
 	endMeeting,
 	errorMessage,
 	fetchChairGroupUsers,
@@ -30,8 +32,9 @@ import {
 	startMeeting,
 	updateAgendaItem,
 	updateProtocolEntry,
+	updateResolution,
 } from '../api'
-import type { AgendaItem, ChairGroupUser, MemberGroupUser, MeetingDetails, Participant } from '../api'
+import type { AgendaItem, ChairGroupUser, MemberGroupUser, MeetingDetails, Participant, ResolutionResult } from '../api'
 import ProtocolEditor from '../components/ProtocolEditor.vue'
 import { loadMeetings, meetingGroup } from '../store'
 
@@ -250,6 +253,160 @@ async function ensureProtocolEntry(item: AgendaItem): Promise<number> {
 	return entry.id
 }
 
+// Beschluss (resolution): at most one per agenda item, edited inline under
+// the protocol editor. Like the protocol drafts, local state survives
+// background reloads so in-progress input is never clobbered; the
+// resolution id and the checkbox sync from the server.
+interface ResolutionDraft {
+	title: string
+	description: string
+	result: '' | ResolutionResult
+}
+
+const resolutionChecked = ref<Record<number, boolean>>({})
+const resolutionIds = ref<Record<number, number>>({})
+const resolutionDrafts = ref<Record<number, ResolutionDraft>>({})
+const resolutionSaveTimers = new Map<number, ReturnType<typeof setTimeout>>()
+
+function resolutionDraft(item: AgendaItem): ResolutionDraft {
+	if (resolutionDrafts.value[item.id] === undefined) {
+		resolutionDrafts.value[item.id] = { title: '', description: '', result: '' }
+	}
+	return resolutionDrafts.value[item.id]
+}
+
+function syncResolutionState() {
+	for (const item of items.value) {
+		const r = item.resolution ?? null
+		if (r !== null) {
+			resolutionIds.value[item.id] = r.id
+			resolutionChecked.value[item.id] = true
+			if (resolutionDrafts.value[item.id] === undefined) {
+				resolutionDrafts.value[item.id] = {
+					title: r.title,
+					description: r.description ?? '',
+					result: r.result ?? '',
+				}
+			}
+		} else {
+			delete resolutionIds.value[item.id]
+			if (resolutionDrafts.value[item.id] === undefined) {
+				resolutionDrafts.value[item.id] = { title: '', description: '', result: '' }
+				resolutionChecked.value[item.id] = false
+			}
+		}
+	}
+}
+
+// All three fields are mandatory: the resolution is stored as soon as
+// they are filled and updated on every later change.
+function resolutionComplete(item: AgendaItem): boolean {
+	const d = resolutionDrafts.value[item.id]
+	return d !== undefined && d.title.trim() !== '' && d.description.trim() !== '' && d.result !== ''
+}
+
+async function saveResolution(item: AgendaItem) {
+	resolutionSaveTimers.delete(item.id)
+	if (!resolutionComplete(item) || isApproved.value) {
+		return
+	}
+	const d = resolutionDrafts.value[item.id]
+	const title = d.title.trim()
+	const description = d.description.trim()
+	const result = d.result as ResolutionResult
+	const id = resolutionIds.value[item.id]
+	if (id !== undefined) {
+		await updateResolution(id, title, description, result)
+	} else {
+		const r = await createResolution(item.id, title, description, result)
+		resolutionIds.value[item.id] = r.id
+	}
+	actionError.value = null
+}
+
+// Typing updates the draft and restarts the debounced save; leaving a
+// field or changing the result saves pending changes immediately.
+function onResolutionInput(item: AgendaItem) {
+	const pending = resolutionSaveTimers.get(item.id)
+	if (pending !== undefined) {
+		clearTimeout(pending)
+	}
+	resolutionSaveTimers.set(item.id, setTimeout(() => {
+		saveResolution(item).catch((e: unknown) => {
+			actionError.value = errorMessage(e)
+		})
+	}, 1000))
+}
+
+function onResolutionBlur(item: AgendaItem) {
+	const pending = resolutionSaveTimers.get(item.id)
+	if (pending !== undefined) {
+		clearTimeout(pending)
+		resolutionSaveTimers.delete(item.id)
+		saveResolution(item).catch((e: unknown) => {
+			actionError.value = errorMessage(e)
+		})
+	}
+}
+
+function onResolutionResultChange(item: AgendaItem) {
+	const pending = resolutionSaveTimers.get(item.id)
+	if (pending !== undefined) {
+		clearTimeout(pending)
+		resolutionSaveTimers.delete(item.id)
+	}
+	saveResolution(item).catch((e: unknown) => {
+		actionError.value = errorMessage(e)
+	})
+}
+
+const resolutionDeleteDialogOpen = ref(false)
+const pendingResolutionDelete = ref<AgendaItem | null>(null)
+
+function onResolutionToggle(item: AgendaItem, event: Event) {
+	const checkbox = event.target as HTMLInputElement
+	if (checkbox.checked) {
+		resolutionChecked.value[item.id] = true
+		resolutionDraft(item)
+		return
+	}
+	if (resolutionIds.value[item.id] === undefined) {
+		// never stored: discard the local draft
+		resolutionChecked.value[item.id] = false
+		resolutionDrafts.value[item.id] = { title: '', description: '', result: '' }
+		return
+	}
+	// stored resolution: keep the checkbox checked while the
+	// deletion confirmation dialog is open
+	checkbox.checked = true
+	pendingResolutionDelete.value = item
+	resolutionDeleteDialogOpen.value = true
+}
+
+function cancelResolutionDelete() {
+	resolutionDeleteDialogOpen.value = false
+	pendingResolutionDelete.value = null
+}
+
+async function confirmResolutionDelete() {
+	const item = pendingResolutionDelete.value
+	resolutionDeleteDialogOpen.value = false
+	pendingResolutionDelete.value = null
+	if (item === null) {
+		return
+	}
+	const id = resolutionIds.value[item.id]
+	resolutionChecked.value[item.id] = false
+	if (id === undefined) {
+		return
+	}
+	await runAction('deleteResolution', async () => {
+		await deleteResolution(id)
+		delete resolutionIds.value[item.id]
+		resolutionDrafts.value[item.id] = { title: '', description: '', result: '' }
+	})
+}
+
 const groupRoute = computed(() => {
 	const m = details.value?.meeting
 	return { name: m ? meetingGroup(m) : 'planned' }
@@ -397,6 +554,7 @@ async function load(silent = false) {
 		details.value = d
 		items.value = d.items
 		syncProtocolState()
+		syncResolutionState()
 		locationDraft.value = d.meeting.location ?? ''
 	} catch (e) {
 		if (!silent) {
@@ -952,6 +1110,64 @@ watch(() => route.params.id, async () => {
 							@update:model-value="onProtocolUpdate(item, $event)"
 							@save="onProtocolSave(item)"
 							@error="actionError = $event" />
+						<div class="resolution-block">
+							<label class="resolution-toggle">
+								<input
+									type="checkbox"
+									class="resolution-checkbox"
+									:checked="resolutionChecked[item.id] ?? false"
+									:disabled="isApproved"
+									@change="onResolutionToggle(item, $event)">
+								Beschluss fassen
+							</label>
+							<div v-if="resolutionChecked[item.id]" class="resolution-section">
+								<h4 class="detail-sub-title resolution-section-title">
+									Beschlussfassung
+								</h4>
+								<input
+									v-model="resolutionDraft(item).title"
+									class="resolution-input"
+									type="text"
+									maxlength="256"
+									placeholder="Titel des Beschlusses"
+									aria-label="Beschlusstitel"
+									:disabled="isApproved"
+									@input="onResolutionInput(item)"
+									@blur="onResolutionBlur(item)">
+								<textarea
+									v-model="resolutionDraft(item).description"
+									class="resolution-textarea"
+									rows="3"
+									placeholder="Beschreibung des Beschlusses"
+									aria-label="Beschlussbeschreibung"
+									:disabled="isApproved"
+									@input="onResolutionInput(item)"
+									@blur="onResolutionBlur(item)">
+								</textarea>
+								<select
+									v-model="resolutionDraft(item).result"
+									class="resolution-select"
+									aria-label="Beschlussergebnis"
+									:disabled="isApproved"
+									@change="onResolutionResultChange(item)">
+									<option value="" disabled>
+										– Ergebnis wählen –
+									</option>
+									<option value="unanimous">
+										Einstimmig angenommen
+									</option>
+									<option value="adopted">
+										Angenommen
+									</option>
+									<option value="rejected">
+										Abgelehnt
+									</option>
+								</select>
+								<p v-if="!resolutionComplete(item)" class="resolution-hint">
+									Alle Felder sind Pflichtfelder. Der Beschluss wird gespeichert, sobald alle ausgefüllt sind.
+								</p>
+							</div>
+						</div>
 					</div>
 				</template>
 			</section>
@@ -973,6 +1189,26 @@ watch(() => route.params.id, async () => {
 						Abbrechen
 					</NcButton>
 					<NcButton variant="error" :disabled="busy !== null" @click="confirmDeleteMeeting">
+						Endgültig löschen
+					</NcButton>
+				</div>
+			</div>
+		</NcDialog>
+
+		<NcDialog
+			:open="resolutionDeleteDialogOpen"
+			name="Beschluss löschen"
+			:close-on-click-outside="true"
+			@update:open="resolutionDeleteDialogOpen = $event">
+			<div class="delete-dialog">
+				<p>
+					Möchten Sie den Beschluss zu „{{ pendingResolutionDelete?.title }}“ wirklich löschen?
+				</p>
+				<div class="delete-dialog-actions">
+					<NcButton variant="secondary" @click="cancelResolutionDelete">
+						Abbrechen
+					</NcButton>
+					<NcButton variant="error" :disabled="busy !== null" @click="confirmResolutionDelete">
 						Endgültig löschen
 					</NcButton>
 				</div>
@@ -1320,5 +1556,70 @@ watch(() => route.params.id, async () => {
 
 .protocol-item-title {
 	margin-bottom: 6px;
+}
+
+.resolution-block {
+	margin-top: 12px;
+}
+
+.resolution-toggle {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-weight: 600;
+	cursor: pointer;
+	width: fit-content;
+}
+
+.resolution-checkbox {
+	/* reset Nextcloud core server.css global input width/min-height */
+	width: auto;
+	min-height: 0;
+	margin: 0;
+	cursor: pointer;
+}
+
+.resolution-section {
+	margin-top: 8px;
+	padding: 12px;
+	border: 1px solid var(--color-border);
+	border-radius: var(--border-radius-large);
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.resolution-section-title {
+	margin: 0;
+}
+
+.resolution-input,
+.resolution-textarea,
+.resolution-select {
+	padding: 6px 10px;
+	border: 1px solid var(--color-border-dark);
+	border-radius: var(--border-radius-large);
+	background: var(--color-main-background);
+	color: var(--color-main-text);
+	font-size: 14px;
+	font-family: inherit;
+	/* reset Nextcloud core server.css global input/select widths */
+	width: 100%;
+	min-height: 0;
+	margin: 0;
+}
+
+.resolution-input {
+	cursor: text;
+}
+
+.resolution-textarea {
+	resize: vertical;
+}
+
+.resolution-hint {
+	margin: 0;
+	font-size: 13px;
+	color: var(--color-text-maxcontrast);
 }
 </style>

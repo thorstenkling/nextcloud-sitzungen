@@ -10,6 +10,7 @@ use OCA\Sitzungen\Db\Meeting;
 use OCA\Sitzungen\Db\MeetingMapper;
 use OCA\Sitzungen\Db\Resolution;
 use OCA\Sitzungen\Db\ResolutionMapper;
+use OCA\Sitzungen\Exception\ConflictException;
 
 /**
  * Resolution (Beschluss) use cases. All permission checks happen here,
@@ -29,13 +30,21 @@ class ResolutionService {
 	 * Adds a resolution to an agenda item. Any board member.
 	 *
 	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
+	 * @throws \OCA\Sitzungen\Exception\ConflictException if the meeting's protocol is already approved
+	 * @throws \InvalidArgumentException if the result is not one of Resolution::RESULTS
 	 * @throws \OCP\AppFramework\Db\DoesNotExistException if the agenda item does not exist
 	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
 	 * @throws \OCP\DB\Exception
 	 */
-	public function createResolution(int $agendaItemId, string $title, ?string $description): Resolution {
+	public function createResolution(int $agendaItemId, string $title, ?string $description, ?string $result = null): Resolution {
 		$userId = $this->roleService->requireBoardMember();
 		$item = $this->agendaItemMapper->findById($agendaItemId);
+		$meeting = $this->meetingMapper->findById($item->getMeetingId());
+		$this->checkProtocolNotLocked($meeting);
+
+		if ($result !== null && !in_array($result, Resolution::RESULTS, true)) {
+			throw new \InvalidArgumentException('Ungültiges Ergebnis');
+		}
 
 		$now = new \DateTime('now');
 		$resolution = new Resolution();
@@ -43,6 +52,7 @@ class ResolutionService {
 		$resolution->setAgendaItemId($agendaItemId);
 		$resolution->setTitle($title);
 		$resolution->setDescription($description);
+		$resolution->setResult($result);
 		$resolution->setCreatedBy($userId);
 		$resolution->setCreatedAt($now);
 		$resolution->setUpdatedAt($now);
@@ -66,6 +76,7 @@ class ResolutionService {
 	 * Any board member. Individual votes are not tracked.
 	 *
 	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
+	 * @throws \OCA\Sitzungen\Exception\ConflictException if the meeting's protocol is already approved
 	 * @throws \InvalidArgumentException if the result is not one of Resolution::RESULTS
 	 * @throws \OCP\AppFramework\Db\DoesNotExistException if the resolution does not exist
 	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
@@ -75,6 +86,8 @@ class ResolutionService {
 		$userId = $this->roleService->requireBoardMember();
 		// 404 if the resolution does not exist
 		$resolution = $this->resolutionMapper->findById($resolutionId);
+		$meeting = $this->meetingMapper->findById($resolution->getMeetingId());
+		$this->checkProtocolNotLocked($meeting);
 
 		if (!in_array($result, Resolution::RESULTS, true)) {
 			throw new \InvalidArgumentException('Ungültiges Ergebnis');
@@ -94,6 +107,98 @@ class ResolutionService {
 		);
 
 		return $resolution;
+	}
+
+	/**
+	 * Updates title, description and/or result of a resolution.
+	 * Any board member. Only provided fields are changed.
+	 *
+	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
+	 * @throws \OCA\Sitzungen\Exception\ConflictException if the meeting's protocol is already approved
+	 * @throws \InvalidArgumentException on invalid title or result
+	 * @throws \OCP\AppFramework\Db\DoesNotExistException if the resolution does not exist
+	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
+	 * @throws \OCP\DB\Exception
+	 */
+	public function updateResolution(int $resolutionId, ?string $title, ?string $description, ?string $result): Resolution {
+		$userId = $this->roleService->requireBoardMember();
+		$resolution = $this->resolutionMapper->findById($resolutionId);
+		$meeting = $this->meetingMapper->findById($resolution->getMeetingId());
+		$this->checkProtocolNotLocked($meeting);
+
+		$changes = [];
+		if ($title !== null) {
+			$title = trim($title);
+			if ($title === '' || mb_strlen($title) > 256) {
+				throw new \InvalidArgumentException('Ungültiger Titel');
+			}
+			$resolution->setTitle($title);
+			$changes['title'] = $title;
+		}
+		if ($description !== null) {
+			$description = trim($description);
+			$resolution->setDescription($description === '' ? null : $description);
+			$changes['description'] = $resolution->getDescription();
+		}
+		if ($result !== null) {
+			if (!in_array($result, Resolution::RESULTS, true)) {
+				throw new \InvalidArgumentException('Ungültiges Ergebnis');
+			}
+			$resolution->setResult($result);
+			$changes['result'] = $result;
+		}
+
+		$resolution->setUpdatedAt(new \DateTime('now'));
+		$resolution = $this->resolutionMapper->update($resolution);
+
+		$this->auditLogService->log(
+			$resolution->getMeetingId(),
+			$userId,
+			'resolution_updated',
+			AuditLog::ENTITY_RESOLUTION,
+			$resolutionId,
+			(string)json_encode($changes),
+		);
+
+		return $resolution;
+	}
+
+	/**
+	 * Deletes a resolution. Any board member.
+	 *
+	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
+	 * @throws \OCA\Sitzungen\Exception\ConflictException if the meeting's protocol is already approved
+	 * @throws \OCP\AppFramework\Db\DoesNotExistException if the resolution does not exist
+	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
+	 * @throws \OCP\DB\Exception
+	 */
+	public function deleteResolution(int $resolutionId): void {
+		$userId = $this->roleService->requireBoardMember();
+		$resolution = $this->resolutionMapper->findById($resolutionId);
+		$meeting = $this->meetingMapper->findById($resolution->getMeetingId());
+		$this->checkProtocolNotLocked($meeting);
+
+		$this->resolutionMapper->delete($resolution);
+
+		$this->auditLogService->log(
+			$resolution->getMeetingId(),
+			$userId,
+			'resolution_deleted',
+			AuditLog::ENTITY_RESOLUTION,
+			$resolutionId,
+			(string)json_encode(['agendaItemId' => $resolution->getAgendaItemId(), 'title' => $resolution->getTitle()]),
+		);
+	}
+
+	/**
+	 * Resolutions are part of the protocol and locked once it is approved.
+	 *
+	 * @throws ConflictException
+	 */
+	private function checkProtocolNotLocked(Meeting $meeting): void {
+		if ($meeting->getProtocolStatus() === Meeting::PROTOCOL_STATUS_APPROVED) {
+			throw new ConflictException('Das Protokoll einer genehmigten Sitzung ist gesperrt');
+		}
 	}
 
 	/**

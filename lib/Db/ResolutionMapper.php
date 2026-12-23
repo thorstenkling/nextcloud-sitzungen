@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OCA\Sitzungen\Db;
 
+use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\QBMapper;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IDBConnection;
@@ -44,6 +45,27 @@ class ResolutionMapper extends QBMapper {
 			->orderBy('id', 'ASC');
 
 		return $this->findEntities($qb);
+	}
+
+	/**
+	 * Returns the resolution of an agenda item, if any (the UI models one
+	 * Beschluss per TOP; the first match wins if several exist).
+	 *
+	 * @throws \OCP\DB\Exception
+	 */
+	public function findByAgendaItemId(int $agendaItemId): ?Resolution {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('agenda_item_id', $qb->createNamedParameter($agendaItemId, IQueryBuilder::PARAM_INT)))
+			->orderBy('id', 'ASC')
+			->setMaxResults(1);
+
+		try {
+			return $this->findEntity($qb);
+		} catch (DoesNotExistException) {
+			return null;
+		}
 	}
 
 	/**

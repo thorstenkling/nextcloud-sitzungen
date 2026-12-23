@@ -181,6 +181,7 @@ class MeetingService {
 				$item->jsonSerialize(),
 				[
 					'protocolEntries' => $this->protocolEntryMapper->findByAgendaItemId($item->getId()),
+					'resolution' => $this->resolutionMapper->findByAgendaItemId($item->getId()),
 					'createdByDisplayName' => $creator?->getDisplayName() ?? $item->getCreatedBy(),
 				],
 			);

@@ -46,6 +46,21 @@ export interface AgendaItem {
 	createdAt: string
 	updatedAt: string
 	protocolEntries?: ProtocolEntry[]
+	resolution?: Resolution | null
+}
+
+export type ResolutionResult = 'unanimous' | 'adopted' | 'rejected'
+
+export interface Resolution {
+	id: number
+	meetingId: number
+	agendaItemId: number
+	title: string
+	description: string | null
+	createdBy: string
+	result: ResolutionResult | null
+	createdAt: string
+	updatedAt: string
 }
 
 export interface Participant {
@@ -245,6 +260,20 @@ export async function updateProtocolEntry(id: number, content: string): Promise<
 
 export async function deleteProtocolEntry(id: number): Promise<void> {
 	await axios.delete(apiUrl(`/protocol-entries/${id}`))
+}
+
+export async function createResolution(agendaItemId: number, title: string, description: string, result: ResolutionResult): Promise<Resolution> {
+	const { data } = await axios.post(apiUrl(`/agenda-items/${agendaItemId}/resolutions`), { title, description, result })
+	return data
+}
+
+export async function updateResolution(id: number, title: string, description: string, result: ResolutionResult): Promise<Resolution> {
+	const { data } = await axios.put(apiUrl(`/resolutions/${id}`), { title, description, result })
+	return data
+}
+
+export async function deleteResolution(id: number): Promise<void> {
+	await axios.delete(apiUrl(`/resolutions/${id}`))
 }
 
 export interface UploadedImage {

@@ -39,6 +39,8 @@ return [
 		['name' => 'resolution#search', 'url' => '/api/v1/resolutions/search', 'verb' => 'GET'],
 		['name' => 'resolution#show', 'url' => '/api/v1/resolutions/{id}', 'verb' => 'GET', 'requirements' => ['id' => '\d+']],
 		['name' => 'resolution#setResult', 'url' => '/api/v1/resolutions/{id}/result', 'verb' => 'PUT', 'requirements' => ['id' => '\d+']],
+		['name' => 'resolution#update', 'url' => '/api/v1/resolutions/{id}', 'verb' => 'PUT', 'requirements' => ['id' => '\d+']],
+		['name' => 'resolution#destroy', 'url' => '/api/v1/resolutions/{id}', 'verb' => 'DELETE', 'requirements' => ['id' => '\d+']],
 		['name' => 'todo#create', 'url' => '/api/v1/agenda-items/{id}/todos', 'verb' => 'POST'],
 		['name' => 'todo#index', 'url' => '/api/v1/todos', 'verb' => 'GET'],
 		['name' => 'todo#show', 'url' => '/api/v1/todos/{id}', 'verb' => 'GET', 'requirements' => ['id' => '\d+']],
