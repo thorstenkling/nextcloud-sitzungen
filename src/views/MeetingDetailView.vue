@@ -264,14 +264,20 @@ function userDisplay(userId: string | null): string {
 	if (!userId) {
 		return '–'
 	}
-	const user = chairGroupUsers.value.find((u) => u.userId === userId)
+	const user = [...chairGroupUsers.value, ...memberGroupUsers.value].find((u) => u.userId === userId)
 	return user ? user.displayName : userId
 }
 
-// Dropdown options: the chair group members, plus the currently assigned
-// user in case they are not in the group (so the select shows the value).
+// Dropdown options: all board members (both configured groups), plus the
+// currently assigned user in case they are in neither group (so the
+// select shows the value).
 function optionsFor(current: string | null): ChairGroupUser[] {
 	const list = [...chairGroupUsers.value]
+	for (const user of memberGroupUsers.value) {
+		if (!list.some((u) => u.userId === user.userId)) {
+			list.push(user)
+		}
+	}
 	if (current && !list.some((u) => u.userId === current)) {
 		list.unshift({ userId: current, displayName: userDisplay(current) })
 	}

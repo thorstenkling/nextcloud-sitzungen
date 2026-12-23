@@ -405,10 +405,10 @@ class MeetingService {
 
 	/**
 	 * Sets the chair (Leitung) of a meeting. Chair only. The new chair
-	 * must be a member of the configured chair group.
+	 * must be a board member (either configured group).
 	 *
 	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
-	 * @throws \InvalidArgumentException if the user does not exist or is not in the chair group
+	 * @throws \InvalidArgumentException if the user does not exist or is no board member
 	 * @throws \OCP\AppFramework\Db\DoesNotExistException
 	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
 	 * @throws \OCP\DB\Exception
@@ -422,8 +422,8 @@ class MeetingService {
 		if ($user === null) {
 			throw new \InvalidArgumentException('Unbekannter Benutzer: ' . $userId);
 		}
-		if (!$this->roleService->isChair($user)) {
-			throw new \InvalidArgumentException('Benutzer ist kein Mitglied der Gruppe für die Sitzungsleitung: ' . $userId);
+		if (!$this->roleService->isBoardMember($user)) {
+			throw new \InvalidArgumentException('Benutzer ist kein Vorstandsmitglied: ' . $userId);
 		}
 
 		$meeting->setChair($userId);
