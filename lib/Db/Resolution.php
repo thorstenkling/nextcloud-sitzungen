@@ -17,18 +17,24 @@ use OCP\AppFramework\Db\Entity;
  * @method void setDescription(?string $description)
  * @method string getCreatedBy()
  * @method void setCreatedBy(string $createdBy)
- * @method int getVotesYes()
- * @method void setVotesYes(int $votesYes)
- * @method int getVotesNo()
- * @method void setVotesNo(int $votesNo)
- * @method int getVotesAbstention()
- * @method void setVotesAbstention(int $votesAbstention)
+ * @method ?string getResult()
+ * @method void setResult(?string $result)
  * @method \DateTime getCreatedAt()
  * @method void setCreatedAt(\DateTime $createdAt)
  * @method \DateTime getUpdatedAt()
  * @method void setUpdatedAt(\DateTime $updatedAt)
  */
 class Resolution extends Entity implements \JsonSerializable {
+	public const RESULT_UNANIMOUS = 'unanimous';
+	public const RESULT_ADOPTED = 'adopted';
+	public const RESULT_REJECTED = 'rejected';
+
+	public const RESULTS = [
+		self::RESULT_UNANIMOUS,
+		self::RESULT_ADOPTED,
+		self::RESULT_REJECTED,
+	];
+
 	/** @var ?int */
 	protected $meetingId = null;
 
@@ -44,14 +50,8 @@ class Resolution extends Entity implements \JsonSerializable {
 	/** @var ?string */
 	protected $createdBy = null;
 
-	/** @var ?int */
-	protected $votesYes = null;
-
-	/** @var ?int */
-	protected $votesNo = null;
-
-	/** @var ?int */
-	protected $votesAbstention = null;
+	/** @var ?string */
+	protected $result = null;
 
 	/** @var ?\DateTime */
 	protected $createdAt = null;
@@ -65,9 +65,7 @@ class Resolution extends Entity implements \JsonSerializable {
 		$this->addType('title', 'string');
 		$this->addType('description', 'string');
 		$this->addType('createdBy', 'string');
-		$this->addType('votesYes', 'int');
-		$this->addType('votesNo', 'int');
-		$this->addType('votesAbstention', 'int');
+		$this->addType('result', 'string');
 		$this->addType('createdAt', 'datetime');
 		$this->addType('updatedAt', 'datetime');
 	}
@@ -81,9 +79,7 @@ class Resolution extends Entity implements \JsonSerializable {
 			'title' => $this->getTitle(),
 			'description' => $this->getDescription(),
 			'createdBy' => $this->getCreatedBy(),
-			'votesYes' => $this->getVotesYes(),
-			'votesNo' => $this->getVotesNo(),
-			'votesAbstention' => $this->getVotesAbstention(),
+			'result' => $this->getResult(),
 			'createdAt' => $this->getCreatedAt()?->format(\DateTime::ATOM),
 			'updatedAt' => $this->getUpdatedAt()?->format(\DateTime::ATOM),
 		];

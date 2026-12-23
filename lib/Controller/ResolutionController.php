@@ -110,19 +110,22 @@ class ResolutionController extends ApiController {
 	}
 
 	/**
-	 * Replace the vote counters of a resolution (any board member)
+	 * Set the result of a resolution (any board member)
 	 *
 	 * @param int $id resolution id
-	 * @param int $yes
-	 * @param int $no
-	 * @param int $abstention
+	 * @param string $result unanimous|adopted|rejected
 	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\Resolution, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
 	 */
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
-	public function setVotes(int $id, int $yes = 0, int $no = 0, int $abstention = 0): DataResponse {
+	public function setResult(int $id, string $result): DataResponse {
+		$result = trim($result);
+		if ($result === '') {
+			return new DataResponse(['message' => 'Ungültiges Ergebnis'], Http::STATUS_BAD_REQUEST);
+		}
+
 		try {
-			$resolution = $this->resolutionService->setVotes($id, $yes, $no, $abstention);
+			$resolution = $this->resolutionService->setResult($id, $result);
 			return new DataResponse($resolution);
 		} catch (DoesNotExistException) {
 			return new DataResponse(['message' => 'Beschluss nicht gefunden'], Http::STATUS_NOT_FOUND);

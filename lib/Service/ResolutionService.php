@@ -44,9 +44,6 @@ class ResolutionService {
 		$resolution->setTitle($title);
 		$resolution->setDescription($description);
 		$resolution->setCreatedBy($userId);
-		$resolution->setVotesYes(0);
-		$resolution->setVotesNo(0);
-		$resolution->setVotesAbstention(0);
 		$resolution->setCreatedAt($now);
 		$resolution->setUpdatedAt($now);
 
@@ -65,37 +62,35 @@ class ResolutionService {
 	}
 
 	/**
-	 * Replaces the vote counters of a resolution (yes/no/abstention).
-	 * Any board member. Individual voters are not tracked.
+	 * Sets the result of a resolution (unanimous|adopted|rejected).
+	 * Any board member. Individual votes are not tracked.
 	 *
 	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
-	 * @throws \InvalidArgumentException if a count is negative
+	 * @throws \InvalidArgumentException if the result is not one of Resolution::RESULTS
 	 * @throws \OCP\AppFramework\Db\DoesNotExistException if the resolution does not exist
 	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
 	 * @throws \OCP\DB\Exception
 	 */
-	public function setVotes(int $resolutionId, int $yes, int $no, int $abstention): Resolution {
+	public function setResult(int $resolutionId, string $result): Resolution {
 		$userId = $this->roleService->requireBoardMember();
 		// 404 if the resolution does not exist
 		$resolution = $this->resolutionMapper->findById($resolutionId);
 
-		if ($yes < 0 || $no < 0 || $abstention < 0) {
-			throw new \InvalidArgumentException('Stimmen dürfen nicht negativ sein');
+		if (!in_array($result, Resolution::RESULTS, true)) {
+			throw new \InvalidArgumentException('Ungültiges Ergebnis');
 		}
 
-		$resolution->setVotesYes($yes);
-		$resolution->setVotesNo($no);
-		$resolution->setVotesAbstention($abstention);
+		$resolution->setResult($result);
 		$resolution->setUpdatedAt(new \DateTime('now'));
 		$resolution = $this->resolutionMapper->update($resolution);
 
 		$this->auditLogService->log(
 			$resolution->getMeetingId(),
 			$userId,
-			'resolution_votes_updated',
+			'resolution_result_updated',
 			AuditLog::ENTITY_RESOLUTION,
 			$resolutionId,
-			(string)json_encode(['yes' => $yes, 'no' => $no, 'abstention' => $abstention]),
+			(string)json_encode(['result' => $result]),
 		);
 
 		return $resolution;
