@@ -46,6 +46,7 @@ class MeetingService {
 		private TodoMapper $todoMapper,
 		private TodoAssigneeMapper $todoAssigneeMapper,
 		private AuditLogMapper $auditLogMapper,
+		private ImageService $imageService,
 	) {
 	}
 
@@ -142,6 +143,7 @@ class MeetingService {
 		}
 
 		// delete all related data, children first
+		$this->imageService->deleteForMeeting($id);
 		foreach ($this->resolutionMapper->findByMeetingId($id) as $resolution) {
 			$this->resolutionVoteMapper->deleteByResolutionId($resolution->getId());
 			$this->resolutionMapper->delete($resolution);

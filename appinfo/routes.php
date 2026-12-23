@@ -24,6 +24,8 @@ return [
 		['name' => 'protocol_entry#create', 'url' => '/api/v1/agenda-items/{id}/protocol-entries', 'verb' => 'POST'],
 		['name' => 'protocol_entry#update', 'url' => '/api/v1/protocol-entries/{id}', 'verb' => 'PUT'],
 		['name' => 'protocol_entry#destroy', 'url' => '/api/v1/protocol-entries/{id}', 'verb' => 'DELETE'],
+		['name' => 'protocol_entry#uploadImage', 'url' => '/api/v1/protocol-entries/{id}/images', 'verb' => 'POST'],
+		['name' => 'image#serve', 'url' => '/api/v1/images/{id}', 'verb' => 'GET', 'requirements' => ['id' => '\\d+']],
 		['name' => 'participant#create', 'url' => '/api/v1/meetings/{id}/participants', 'verb' => 'POST'],
 		['name' => 'participant#destroy', 'url' => '/api/v1/participants/{id}', 'verb' => 'DELETE', 'requirements' => ['id' => '\d+']],
 		['name' => 'audit_log#index', 'url' => '/api/v1/meetings/{id}/audit-log', 'verb' => 'GET'],

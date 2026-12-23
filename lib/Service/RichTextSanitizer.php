@@ -6,17 +6,30 @@ namespace OCA\Sitzungen\Service;
 
 /**
  * Sanitizes rich text (HTML) protocol content to a small whitelist of
- * formatting tags without any attributes. Disallowed tags are unwrapped
- * (their text content is kept), dangerous tags are dropped with their
- * content. Plain text input passes through with special characters
- * escaped, so legacy plain text entries remain valid.
+ * formatting tags and attributes. Disallowed tags are unwrapped (their
+ * text content is kept), dangerous tags are dropped with their content.
+ * Attributes are stripped except an allowlist per tag (a[href],
+ * img[src,alt]); URL attributes are additionally checked against a scheme
+ * allowlist to block javascript:/data: and similar. Plain text input
+ * passes through with special characters escaped, so legacy plain text
+ * entries remain valid.
  */
 class RichTextSanitizer {
-	/** Tags kept in the output, all attributes are stripped. */
+	/** Tags kept in the output. */
 	private const ALLOWED_TAGS = [
 		'b', 'strong', 'i', 'em', 'u', 's',
 		'ul', 'ol', 'li', 'br', 'p', 'div', 'span',
+		'h1', 'h2', 'h3', 'a', 'img', 'blockquote', 'code', 'pre',
 	];
+
+	/** Attributes kept per tag; everything else (event handlers, style, ...) is stripped. */
+	private const ALLOWED_ATTRIBUTES = [
+		'a' => ['href'],
+		'img' => ['src', 'alt'],
+	];
+
+	/** URL schemes allowed in href/src; relative URLs (no scheme) are always allowed. */
+	private const ALLOWED_SCHEMES = ['http', 'https', 'mailto'];
 
 	/** Tags removed together with their whole content. */
 	private const DROP_TAGS = [
@@ -68,11 +81,16 @@ class RichTextSanitizer {
 					// sanitize the subtree first so unwrapped children are clean
 					$this->sanitizeChildren($child);
 					if (in_array($tag, self::ALLOWED_TAGS, true)) {
-						while ($child->attributes->length > 0) {
-							$attr = $child->attributes->item(0);
-							if ($attr instanceof \DOMAttr) {
-								$child->removeAttributeNode($attr);
+						$this->sanitizeAttributes($child, $tag);
+						if ($tag === 'img' && !$child->hasAttribute('src')) {
+							// an image without a valid source is useless
+							$parent->removeChild($child);
+						} elseif ($tag === 'a' && !$child->hasAttribute('href')) {
+							// a link without a valid target: keep the text
+							while ($child->firstChild !== null) {
+								$parent->insertBefore($child->firstChild, $child);
 							}
+							$parent->removeChild($child);
 						}
 					} else {
 						// unwrap: keep the (already sanitized) children
@@ -85,5 +103,44 @@ class RichTextSanitizer {
 			}
 			$child = $next;
 		}
+	}
+
+	private function sanitizeAttributes(\DOMElement $element, string $tag): void {
+		$allowed = self::ALLOWED_ATTRIBUTES[$tag] ?? [];
+		$remove = [];
+		foreach ($element->attributes as $attr) {
+			if (!$attr instanceof \DOMAttr) {
+				continue;
+			}
+			$name = strtolower($attr->nodeName);
+			if (!in_array($name, $allowed, true)) {
+				$remove[] = $attr->nodeName;
+				continue;
+			}
+			if (($name === 'href' || $name === 'src') && !$this->isSafeUrl($attr->nodeValue)) {
+				$remove[] = $attr->nodeName;
+			}
+		}
+		foreach ($remove as $name) {
+			$element->removeAttribute($name);
+		}
+	}
+
+	/**
+	 * Checks a URL attribute value against the scheme allowlist. Relative
+	 * URLs (no scheme) are allowed; control characters and whitespace are
+	 * removed before the check so obfuscated schemes (java\nscript:) are
+	 * caught. HTML entities are already decoded by DOMDocument.
+	 */
+	private function isSafeUrl(string $url): bool {
+		$check = preg_replace('/[\x00-\x20]+/', '', $url) ?? '';
+		if ($check === '') {
+			return false;
+		}
+		if (preg_match('/^([a-zA-Z][a-zA-Z0-9+.\-]*):/', $check, $m) !== 1) {
+			// no scheme: relative URL
+			return true;
+		}
+		return in_array(strtolower($m[1]), self::ALLOWED_SCHEMES, true);
 	}
 }

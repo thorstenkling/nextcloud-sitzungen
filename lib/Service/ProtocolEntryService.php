@@ -25,6 +25,7 @@ class ProtocolEntryService {
 		private RoleService $roleService,
 		private AuditLogService $auditLogService,
 		private RichTextSanitizer $richTextSanitizer,
+		private ImageService $imageService,
 	) {
 	}
 
@@ -98,6 +99,40 @@ class ProtocolEntryService {
 	}
 
 	/**
+	 * Uploads an image attached to a protocol entry. Same permissions as
+	 * editing the entry (author, board-member minute-taker or chair).
+	 *
+	 * @param array{name?: string, type?: string, tmp_name?: string, error?: int, size?: int} $file uploaded file info from IRequest::getUploadedFile()
+	 * @return array{image: \OCA\Sitzungen\Db\Image, url: string}
+	 * @throws ForbiddenException
+	 * @throws ConflictException if the meeting's protocol is already approved
+	 * @throws \InvalidArgumentException on invalid/unsupported upload
+	 * @throws \OCP\AppFramework\Db\DoesNotExistException
+	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
+	 * @throws \OCP\DB\Exception
+	 */
+	public function uploadImage(int $id, array $file): array {
+		$userId = $this->requireUserId();
+		$entry = $this->protocolEntryMapper->findById($id);
+		$meeting = $this->getMeetingForEntry($entry);
+		$this->checkManagePermission($entry, $meeting, $userId);
+		$this->checkProtocolNotLocked($meeting);
+
+		$result = $this->imageService->storeUpload($file, $userId, $entry->getId());
+
+		$this->auditLogService->log(
+			$meeting->getId(),
+			$userId,
+			'image_uploaded',
+			AuditLog::ENTITY_PROTOCOL_ENTRY,
+			$entry->getId(),
+			(string)json_encode(['imageId' => $result['image']->getId()]),
+		);
+
+		return $result;
+	}
+
+	/**
 	 * The author, the meeting's minute-taker (if a board member) or the
 	 * chair can delete an entry.
 	 *
@@ -112,6 +147,9 @@ class ProtocolEntryService {
 		$meeting = $this->getMeetingForEntry($entry);
 		$this->checkManagePermission($entry, $meeting, $userId);
 		$this->checkProtocolNotLocked($meeting);
+
+		// remove attached images (files + rows) before the entry itself
+		$this->imageService->deleteForEntry($id);
 
 		$deleted = $this->protocolEntryMapper->delete($entry);
 

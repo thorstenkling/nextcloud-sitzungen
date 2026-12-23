@@ -79,6 +79,38 @@ class ProtocolEntryController extends ApiController {
 	}
 
 	/**
+	 * Upload an image attached to a protocol entry (multipart form field
+	 * "image"; same permissions as editing the entry)
+	 *
+	 * @param int $id protocol entry id
+	 * @return DataResponse<Http::STATUS_CREATED, array{id: int, url: string}, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN|Http::STATUS_CONFLICT, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function uploadImage(int $id): DataResponse {
+		$file = $this->request->getUploadedFile('image');
+		if (empty($file)) {
+			return new DataResponse(['message' => 'No image uploaded (multipart field "image")'], Http::STATUS_BAD_REQUEST);
+		}
+
+		try {
+			$result = $this->protocolEntryService->uploadImage($id, $file);
+			return new DataResponse([
+				'id' => $result['image']->getId(),
+				'url' => $result['url'],
+			], Http::STATUS_CREATED);
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Protocol entry not found'], Http::STATUS_NOT_FOUND);
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (ConflictException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_CONFLICT);
+		} catch (\InvalidArgumentException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		}
+	}
+
+	/**
 	 * Delete a protocol entry (author, minute-taker or chair)
 	 *
 	 * @param int $id
