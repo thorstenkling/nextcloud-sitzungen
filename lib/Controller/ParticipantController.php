@@ -37,7 +37,7 @@ class ParticipantController extends ApiController {
 	public function create(int $id, string $userId, ?string $timestamp = null): DataResponse {
 		$userId = trim($userId);
 		if ($userId === '') {
-			return new DataResponse(['message' => 'Invalid userId'], Http::STATUS_BAD_REQUEST);
+			return new DataResponse(['message' => 'Ungültige Benutzer-ID'], Http::STATUS_BAD_REQUEST);
 		}
 
 		$ts = null;
@@ -45,7 +45,7 @@ class ParticipantController extends ApiController {
 			try {
 				$ts = new \DateTime($timestamp);
 			} catch (\Exception) {
-				return new DataResponse(['message' => 'Invalid timestamp format'], Http::STATUS_BAD_REQUEST);
+				return new DataResponse(['message' => 'Ungültiges Zeitstempelformat'], Http::STATUS_BAD_REQUEST);
 			}
 		}
 
@@ -53,7 +53,7 @@ class ParticipantController extends ApiController {
 			$participant = $this->participantService->addParticipant($id, $userId, $ts);
 			return new DataResponse($participant, Http::STATUS_CREATED);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Sitzung nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		} catch (ConflictException $e) {
@@ -76,7 +76,7 @@ class ParticipantController extends ApiController {
 			$participant = $this->participantService->removeParticipant($id);
 			return new DataResponse($participant);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Participant not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Teilnehmer nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		}

@@ -36,14 +36,14 @@ class ProtocolEntryController extends ApiController {
 	public function create(int $id, string $content): DataResponse {
 		$content = trim($content);
 		if ($content === '') {
-			return new DataResponse(['message' => 'Invalid content'], Http::STATUS_BAD_REQUEST);
+			return new DataResponse(['message' => 'Ungültiger Inhalt'], Http::STATUS_BAD_REQUEST);
 		}
 
 		try {
 			$entry = $this->protocolEntryService->createEntry($id, $content);
 			return new DataResponse($entry, Http::STATUS_CREATED);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Agenda item not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Tagesordnungspunkt nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		} catch (ConflictException $e) {
@@ -63,14 +63,14 @@ class ProtocolEntryController extends ApiController {
 	public function update(int $id, string $content): DataResponse {
 		$content = trim($content);
 		if ($content === '') {
-			return new DataResponse(['message' => 'Invalid content'], Http::STATUS_BAD_REQUEST);
+			return new DataResponse(['message' => 'Ungültiger Inhalt'], Http::STATUS_BAD_REQUEST);
 		}
 
 		try {
 			$entry = $this->protocolEntryService->updateEntry($id, $content);
 			return new DataResponse($entry);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Protocol entry not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Protokolleintrag nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		} catch (ConflictException $e) {
@@ -90,7 +90,7 @@ class ProtocolEntryController extends ApiController {
 	public function uploadImage(int $id): DataResponse {
 		$file = $this->request->getUploadedFile('image');
 		if (empty($file)) {
-			return new DataResponse(['message' => 'No image uploaded (multipart field "image")'], Http::STATUS_BAD_REQUEST);
+			return new DataResponse(['message' => 'Kein Bild hochgeladen (Multipart-Feld „image“)'], Http::STATUS_BAD_REQUEST);
 		}
 
 		try {
@@ -100,7 +100,7 @@ class ProtocolEntryController extends ApiController {
 				'url' => $result['url'],
 			], Http::STATUS_CREATED);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Protocol entry not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Protokolleintrag nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		} catch (ConflictException $e) {
@@ -123,7 +123,7 @@ class ProtocolEntryController extends ApiController {
 			$entry = $this->protocolEntryService->deleteEntry($id);
 			return new DataResponse($entry);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Protocol entry not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Protokolleintrag nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		} catch (ConflictException $e) {

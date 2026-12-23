@@ -6,6 +6,7 @@ import NcDateTime from '@nextcloud/vue/components/NcDateTime'
 import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import { generateUrl } from '@nextcloud/router'
 import {
 	addAgendaItem,
 	addParticipant,
@@ -307,13 +308,21 @@ const hasActions = computed(() => {
 })
 
 // Path of the PDF created by the last approval, shown as confirmation
+// with a direct link to the file in the user's files
 const approvedPdfPath = ref<string | null>(null)
+const approvedPdfFileId = ref<number | null>(null)
+
+const approvedPdfUrl = computed(() => (approvedPdfFileId.value === null
+	? null
+	: generateUrl('/f/' + approvedPdfFileId.value)))
 
 async function approve() {
 	approvedPdfPath.value = null
+	approvedPdfFileId.value = null
 	await runAction('approve', async () => {
 		const result = await approveMeeting(meetingId())
 		approvedPdfPath.value = result.pdfPath
+		approvedPdfFileId.value = result.pdfFileId
 	})
 }
 
@@ -607,6 +616,13 @@ watch(() => route.params.id, async () => {
 
 			<NcNoteCard v-if="approvedPdfPath" type="success">
 				Sitzung genehmigt. Protokoll-PDF gespeichert unter: {{ approvedPdfPath }}
+				<a
+					v-if="approvedPdfUrl"
+					:href="approvedPdfUrl"
+					target="_blank"
+					rel="noopener noreferrer">
+					PDF öffnen
+				</a>
 			</NcNoteCard>
 
 			<section class="detail-section">
@@ -889,7 +905,7 @@ watch(() => route.params.id, async () => {
 				<template v-if="agendaReadOnly || isApproved">
 					<div v-for="item in items" :key="item.id" class="protocol-item">
 						<h4 class="detail-sub-title protocol-item-title">
-							{{ item.title }}
+							TOP {{ item.position + 1 }}: {{ item.title }}
 						</h4>
 						<ProtocolEditor
 							:model-value="protocolDrafts[item.id] ?? ''"

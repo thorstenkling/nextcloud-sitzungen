@@ -71,13 +71,13 @@ class MeetingService {
 		try {
 			$type = $this->meetingTypeMapper->findById($typeId);
 		} catch (DoesNotExistException) {
-			throw new \InvalidArgumentException('Unknown meeting type');
+			throw new \InvalidArgumentException('Unbekannter Sitzungstyp');
 		}
 
 		// the title is generated from the start date and the type name
 		$title = $startDate->format('Ymd') . ' ' . $type->getName();
 		if (mb_strlen($title) > 256) {
-			throw new \InvalidArgumentException('Generated title too long');
+			throw new \InvalidArgumentException('Der generierte Titel ist zu lang');
 		}
 
 		$now = new \DateTime('now');
@@ -130,16 +130,16 @@ class MeetingService {
 	public function deleteMeeting(int $id): void {
 		$userId = $this->roleService->getCurrentUserId();
 		if ($userId === null) {
-			throw new ForbiddenException('Login required');
+			throw new ForbiddenException('Anmeldung erforderlich');
 		}
 
 		$meeting = $this->meetingMapper->findById($id);
 
 		if (!$this->roleService->isChair() && $meeting->getCreatedBy() !== $userId) {
-			throw new ForbiddenException('Only the meeting creator or the chair can delete this meeting');
+			throw new ForbiddenException('Nur der Ersteller der Sitzung oder die Sitzungsleitung kann diese Sitzung löschen');
 		}
 		if ($meeting->getProtocolStatus() === Meeting::PROTOCOL_STATUS_APPROVED) {
-			throw new ConflictException('A meeting with an approved protocol cannot be deleted');
+			throw new ConflictException('Eine Sitzung mit genehmigtem Protokoll kann nicht gelöscht werden');
 		}
 
 		// delete all related data, children first
@@ -206,7 +206,7 @@ class MeetingService {
 	 */
 	private function requireNotApproved(Meeting $meeting): void {
 		if ($meeting->getProtocolStatus() === Meeting::PROTOCOL_STATUS_APPROVED) {
-			throw new ConflictException('An approved meeting is read-only');
+			throw new ConflictException('Eine genehmigte Sitzung ist schreibgeschützt');
 		}
 	}
 
@@ -281,7 +281,7 @@ class MeetingService {
 
 		$meeting = $this->meetingMapper->findById($id);
 		if ($meeting->getStatus() !== Meeting::STATUS_PLANNED) {
-			throw new ConflictException('Only a planned meeting can be started');
+			throw new ConflictException('Nur eine geplante Sitzung kann gestartet werden');
 		}
 
 		$now = new \DateTime('now');
@@ -309,7 +309,7 @@ class MeetingService {
 
 		$meeting = $this->meetingMapper->findById($id);
 		if ($meeting->getStatus() !== Meeting::STATUS_ACTIVE) {
-			throw new ConflictException('Only an active meeting can be ended');
+			throw new ConflictException('Nur eine laufende Sitzung kann beendet werden');
 		}
 
 		$now = new \DateTime('now');
@@ -342,10 +342,10 @@ class MeetingService {
 		$this->requireNotApproved($meeting);
 		$user = $this->userManager->get($userId);
 		if ($user === null) {
-			throw new \InvalidArgumentException('Unknown user: ' . $userId);
+			throw new \InvalidArgumentException('Unbekannter Benutzer: ' . $userId);
 		}
 		if (!$this->roleService->isBoardMember($user)) {
-			throw new \InvalidArgumentException('User is not a board member: ' . $userId);
+			throw new \InvalidArgumentException('Benutzer ist kein Vorstandsmitglied: ' . $userId);
 		}
 
 		$meeting->setMinuteTaker($userId);
@@ -381,7 +381,7 @@ class MeetingService {
 		$this->requireNotApproved($meeting);
 		$location = trim($location);
 		if (mb_strlen($location) > 256) {
-			throw new \InvalidArgumentException('Location must not exceed 256 characters');
+			throw new \InvalidArgumentException('Der Ort darf höchstens 256 Zeichen lang sein');
 		}
 
 		$meeting->setLocation($location === '' ? null : $location);
@@ -417,10 +417,10 @@ class MeetingService {
 		$this->requireNotApproved($meeting);
 		$user = $this->userManager->get($userId);
 		if ($user === null) {
-			throw new \InvalidArgumentException('Unknown user: ' . $userId);
+			throw new \InvalidArgumentException('Unbekannter Benutzer: ' . $userId);
 		}
 		if (!$this->roleService->isChair($user)) {
-			throw new \InvalidArgumentException('User is not a member of the chair group: ' . $userId);
+			throw new \InvalidArgumentException('Benutzer ist kein Mitglied der Gruppe für die Sitzungsleitung: ' . $userId);
 		}
 
 		$meeting->setChair($userId);
@@ -466,7 +466,7 @@ class MeetingService {
 	 * becomes approved, the whole meeting is read-only from then on and
 	 * the protocol is exported as PDF into the approving user's files.
 	 *
-	 * @return array{meeting: Meeting, pdfPath: string}
+	 * @return array{meeting: Meeting, pdfPath: string, pdfFileId: int}
 	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
 	 * @throws ConflictException if the meeting is not ended or already approved
 	 * @throws \OCP\AppFramework\Db\DoesNotExistException
@@ -479,17 +479,17 @@ class MeetingService {
 
 		$meeting = $this->meetingMapper->findById($id);
 		if ($meeting->getStatus() !== Meeting::STATUS_ENDED) {
-			throw new ConflictException('Only an ended meeting can be approved');
+			throw new ConflictException('Nur eine beendete Sitzung kann genehmigt werden');
 		}
 		if ($meeting->getProtocolStatus() === Meeting::PROTOCOL_STATUS_APPROVED) {
-			throw new ConflictException('The meeting is already approved');
+			throw new ConflictException('Die Sitzung ist bereits genehmigt');
 		}
 
 		$meeting->setProtocolStatus(Meeting::PROTOCOL_STATUS_APPROVED);
 		$meeting->setUpdatedAt(new \DateTime('now'));
 		$meeting = $this->meetingMapper->update($meeting);
 
-		$pdfPath = $this->protocolPdfService->exportProtocol($meeting, $chairUserId);
+		$pdf = $this->protocolPdfService->exportProtocol($meeting, $chairUserId);
 
 		$this->auditLogService->log(
 			$id,
@@ -497,10 +497,10 @@ class MeetingService {
 			'protocol_approved',
 			AuditLog::ENTITY_MEETING,
 			$id,
-			(string)json_encode(['pdfPath' => $pdfPath]),
+			(string)json_encode(['pdfPath' => $pdf['path']]),
 		);
 
-		return ['meeting' => $meeting, 'pdfPath' => $pdfPath];
+		return ['meeting' => $meeting, 'pdfPath' => $pdf['path'], 'pdfFileId' => $pdf['fileId']];
 	}
 
 	/**
@@ -508,7 +508,7 @@ class MeetingService {
 	 * before this meeting's start date), locks its protocol entries and
 	 * exports the protocol as PDF into the approving user's files.
 	 *
-	 * @return array{meeting: Meeting, pdfPath: string}
+	 * @return array{meeting: Meeting, pdfPath: string, pdfFileId: int}
 	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
 	 * @throws DoesNotExistException if the meeting or no previous ended meeting exists
 	 * @throws ConflictException if the previous protocol is already approved
@@ -523,17 +523,17 @@ class MeetingService {
 
 		$previous = $this->meetingMapper->findPreviousEndedMeeting($meeting);
 		if ($previous === null) {
-			throw new DoesNotExistException('No previous ended meeting found');
+			throw new DoesNotExistException('Keine vorherige beendete Sitzung gefunden');
 		}
 		if ($previous->getProtocolStatus() === Meeting::PROTOCOL_STATUS_APPROVED) {
-			throw new ConflictException('The protocol of the previous meeting is already approved');
+			throw new ConflictException('Das Protokoll der vorherigen Sitzung ist bereits genehmigt');
 		}
 
 		$previous->setProtocolStatus(Meeting::PROTOCOL_STATUS_APPROVED);
 		$previous->setUpdatedAt(new \DateTime('now'));
 		$previous = $this->meetingMapper->update($previous);
 
-		$pdfPath = $this->protocolPdfService->exportProtocol($previous, $chairUserId);
+		$pdf = $this->protocolPdfService->exportProtocol($previous, $chairUserId);
 
 		$this->auditLogService->log(
 			$previous->getId(),
@@ -541,9 +541,9 @@ class MeetingService {
 			'protocol_approved',
 			AuditLog::ENTITY_MEETING,
 			$previous->getId(),
-			(string)json_encode(['pdfPath' => $pdfPath]),
+			(string)json_encode(['pdfPath' => $pdf['path']]),
 		);
 
-		return ['meeting' => $previous, 'pdfPath' => $pdfPath];
+		return ['meeting' => $previous, 'pdfPath' => $pdf['path'], 'pdfFileId' => $pdf['fileId']];
 	}
 }

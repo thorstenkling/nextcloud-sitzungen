@@ -31,7 +31,7 @@ class Notifier implements INotifier {
 	#[\Override]
 	public function prepare(INotification $notification, string $languageCode): INotification {
 		if ($notification->getApp() !== Application::APP_ID) {
-			throw new \InvalidArgumentException('Notification is not from sitzungen');
+			throw new \InvalidArgumentException('Benachrichtigung stammt nicht von sitzungen');
 		}
 
 		$l = $this->l10nFactory->get(Application::APP_ID, $languageCode);
@@ -40,13 +40,13 @@ class Notifier implements INotifier {
 			case 'agenda_finalized':
 				$parameters = $notification->getSubjectParameters();
 				$notification->setParsedSubject(
-					$l->t('The agenda for the meeting "%s" has been finalized', [
+					$l->t('Die Tagesordnung der Sitzung „%s“ wurde genehmigt', [
 						$parameters['title'] ?? '',
 					])
 				);
 				break;
 			default:
-				throw new \InvalidArgumentException('Unknown subject');
+				throw new \InvalidArgumentException('Unbekannter Betreff');
 		}
 
 		return $notification;

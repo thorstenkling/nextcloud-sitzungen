@@ -37,17 +37,17 @@ class AgendaItemController extends ApiController {
 	public function create(int $id, string $title, ?int $position = null): DataResponse {
 		$title = trim($title);
 		if ($title === '' || mb_strlen($title) > 256) {
-			return new DataResponse(['message' => 'Invalid title'], Http::STATUS_BAD_REQUEST);
+			return new DataResponse(['message' => 'Ungültiger Titel'], Http::STATUS_BAD_REQUEST);
 		}
 		if ($position !== null && $position < 0) {
-			return new DataResponse(['message' => 'Invalid position'], Http::STATUS_BAD_REQUEST);
+			return new DataResponse(['message' => 'Ungültige Position'], Http::STATUS_BAD_REQUEST);
 		}
 
 		try {
 			$item = $this->agendaItemService->createItem($id, $title, $position);
 			return new DataResponse($item, Http::STATUS_CREATED);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Sitzung nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		} catch (ConflictException $e) {
@@ -69,23 +69,23 @@ class AgendaItemController extends ApiController {
 	#[NoCSRFRequired]
 	public function update(int $id, ?string $title = null, ?int $position = null): DataResponse {
 		if ($title === null && $position === null) {
-			return new DataResponse(['message' => 'Nothing to update'], Http::STATUS_BAD_REQUEST);
+			return new DataResponse(['message' => 'Nichts zu aktualisieren'], Http::STATUS_BAD_REQUEST);
 		}
 		if ($title !== null) {
 			$title = trim($title);
 			if ($title === '' || mb_strlen($title) > 256) {
-				return new DataResponse(['message' => 'Invalid title'], Http::STATUS_BAD_REQUEST);
+				return new DataResponse(['message' => 'Ungültiger Titel'], Http::STATUS_BAD_REQUEST);
 			}
 		}
 		if ($position !== null && $position < 0) {
-			return new DataResponse(['message' => 'Invalid position'], Http::STATUS_BAD_REQUEST);
+			return new DataResponse(['message' => 'Ungültige Position'], Http::STATUS_BAD_REQUEST);
 		}
 
 		try {
 			$item = $this->agendaItemService->updateItem($id, $title, $position);
 			return new DataResponse($item);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Agenda item not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Tagesordnungspunkt nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		} catch (ConflictException $e) {
@@ -107,7 +107,7 @@ class AgendaItemController extends ApiController {
 			$items = $this->agendaItemService->reorder($id, $ids);
 			return new DataResponse($items);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Sitzung nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		} catch (ConflictException $e) {
@@ -130,7 +130,7 @@ class AgendaItemController extends ApiController {
 			$item = $this->agendaItemService->deleteItem($id);
 			return new DataResponse($item);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Agenda item not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Tagesordnungspunkt nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		} catch (ConflictException $e) {

@@ -37,7 +37,7 @@ class ImageController extends ApiController {
 		try {
 			$data = $this->imageService->getImageData($id);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Image not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Bild nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		}

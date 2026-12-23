@@ -52,11 +52,12 @@ class ProtocolPdfService {
 	 * approving user; user-entered wall times (start, planned end) are
 	 * printed as entered.
 	 *
-	 * @return string the stored file path, relative to the user's files
+	 * @return array{path: string, fileId: int} the stored file path (relative
+	 *         to the user's files) and the file id for direct linking
 	 * @throws \OCP\DB\Exception
 	 * @throws \OCP\Files\NotPermittedException
 	 */
-	public function exportProtocol(Meeting $meeting, string $userId): string {
+	public function exportProtocol(Meeting $meeting, string $userId): array {
 		$items = $this->agendaItemMapper->findByMeetingId($meeting->getId());
 		$itemsData = [];
 		foreach ($items as $item) {
@@ -168,9 +169,10 @@ class ProtocolPdfService {
 	}
 
 	/**
+	 * @return array{path: string, fileId: int}
 	 * @throws \OCP\Files\NotPermittedException
 	 */
-	private function store(Meeting $meeting, string $userId, string $pdf): string {
+	private function store(Meeting $meeting, string $userId, string $pdf): array {
 		$folder = $this->rootFolder->getUserFolder($userId);
 
 		// hierarchy: <configured folder>/<year of the meeting start>/ —
@@ -208,9 +210,12 @@ class ProtocolPdfService {
 				break;
 			}
 		}
-		$folder->newFile($filename, $pdf);
+		$file = $folder->newFile($filename, $pdf);
 
-		return '/' . implode('/', $segments) . '/' . $filename;
+		return [
+			'path' => '/' . implode('/', $segments) . '/' . $filename,
+			'fileId' => $file->getId(),
+		];
 	}
 
 	/**

@@ -89,7 +89,7 @@ class RoleService {
 	public function requireBoardMember(): string {
 		$userId = $this->getCurrentUserId();
 		if ($userId === null || !$this->isBoardMember()) {
-			throw new ForbiddenException('Board membership required');
+			throw new ForbiddenException('Vorstandsmitgliedschaft erforderlich');
 		}
 		return $userId;
 	}
@@ -100,7 +100,7 @@ class RoleService {
 	public function requireChair(): string {
 		$userId = $this->getCurrentUserId();
 		if ($userId === null || !$this->isChair()) {
-			throw new ForbiddenException('Chair role required');
+			throw new ForbiddenException('Rolle der Sitzungsleitung erforderlich');
 		}
 		return $userId;
 	}

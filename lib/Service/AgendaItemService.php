@@ -29,10 +29,10 @@ class AgendaItemService {
 	 */
 	private function requireEditableAgenda(Meeting $meeting): void {
 		if ($meeting->getProtocolStatus() === Meeting::PROTOCOL_STATUS_APPROVED) {
-			throw new ConflictException('An approved meeting is read-only');
+			throw new ConflictException('Eine genehmigte Sitzung ist schreibgeschützt');
 		}
 		if ($meeting->getAgendaFinalized()) {
-			throw new ConflictException('The agenda is finalized and read-only');
+			throw new ConflictException('Die Tagesordnung ist genehmigt und schreibgeschützt');
 		}
 	}
 
@@ -78,7 +78,7 @@ class AgendaItemService {
 	public function updateItem(int $id, ?string $title, ?int $position): AgendaItem {
 		$userId = $this->roleService->getCurrentUserId();
 		if ($userId === null) {
-			throw new ForbiddenException('Login required');
+			throw new ForbiddenException('Anmeldung erforderlich');
 		}
 
 		$item = $this->agendaItemMapper->findById($id);
@@ -86,10 +86,10 @@ class AgendaItemService {
 		$isChair = $this->roleService->isChair();
 
 		if ($position !== null && !$isChair) {
-			throw new ForbiddenException('Only the chair can change the position');
+			throw new ForbiddenException('Nur die Sitzungsleitung kann die Position ändern');
 		}
 		if ($title !== null && !$isChair && $item->getCreatedBy() !== $userId) {
-			throw new ForbiddenException('Only the item creator or the chair can edit this item');
+			throw new ForbiddenException('Nur der Ersteller des Punktes oder die Sitzungsleitung kann diesen Punkt bearbeiten');
 		}
 
 		if ($title !== null) {
@@ -115,14 +115,14 @@ class AgendaItemService {
 	public function deleteItem(int $id): AgendaItem {
 		$userId = $this->roleService->getCurrentUserId();
 		if ($userId === null) {
-			throw new ForbiddenException('Login required');
+			throw new ForbiddenException('Anmeldung erforderlich');
 		}
 
 		$item = $this->agendaItemMapper->findById($id);
 		$this->requireEditableAgenda($this->meetingMapper->findById($item->getMeetingId()));
 
 		if (!$this->roleService->isChair() && $item->getCreatedBy() !== $userId) {
-			throw new ForbiddenException('Only the item creator or the chair can delete this item');
+			throw new ForbiddenException('Nur der Ersteller des Punktes oder die Sitzungsleitung kann diesen Punkt löschen');
 		}
 
 		return $this->agendaItemMapper->delete($item);
@@ -151,7 +151,7 @@ class AgendaItemService {
 		$items = $this->agendaItemMapper->findByMeetingId($meetingId);
 
 		if (count($itemIds) !== count($items) || count(array_unique($itemIds)) !== count($itemIds)) {
-			throw new \InvalidArgumentException('The id list must contain each agenda item of the meeting exactly once');
+			throw new \InvalidArgumentException('Die ID-Liste muss jeden Tagesordnungspunkt der Sitzung genau einmal enthalten');
 		}
 
 		$byId = [];
@@ -160,7 +160,7 @@ class AgendaItemService {
 		}
 		foreach ($itemIds as $itemId) {
 			if (!isset($byId[$itemId])) {
-				throw new \InvalidArgumentException('Agenda item does not belong to this meeting: ' . $itemId);
+				throw new \InvalidArgumentException('Tagesordnungspunkt gehört nicht zu dieser Sitzung: ' . $itemId);
 			}
 		}
 

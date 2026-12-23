@@ -57,25 +57,25 @@ class ImageService {
 	 */
 	public function storeUpload(array $file, string $userId, int $protocolEntryId): array {
 		if ((int)($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-			throw new \InvalidArgumentException('Image upload failed');
+			throw new \InvalidArgumentException('Bild-Upload fehlgeschlagen');
 		}
 		$size = (int)($file['size'] ?? 0);
 		if ($size <= 0 || $size > self::MAX_FILE_SIZE) {
-			throw new \InvalidArgumentException('Image exceeds the size limit of 10 MiB');
+			throw new \InvalidArgumentException('Das Bild überschreitet das Größenlimit von 10 MiB');
 		}
 		$tmpName = (string)($file['tmp_name'] ?? '');
 		if ($tmpName === '' || !is_uploaded_file($tmpName)) {
-			throw new \InvalidArgumentException('Invalid image upload');
+			throw new \InvalidArgumentException('Ungültiger Bild-Upload');
 		}
 
 		$finfo = new \finfo(FILEINFO_MIME_TYPE);
 		$mime = (string)$finfo->file($tmpName);
 		if (!isset(self::ALLOWED_MIMES[$mime]) || @getimagesize($tmpName) === false) {
-			throw new \InvalidArgumentException('Unsupported image type');
+			throw new \InvalidArgumentException('Nicht unterstütztes Bildformat');
 		}
 		$content = file_get_contents($tmpName);
 		if ($content === false) {
-			throw new \InvalidArgumentException('Could not read uploaded image');
+			throw new \InvalidArgumentException('Das hochgeladene Bild konnte nicht gelesen werden');
 		}
 
 		$fileName = bin2hex(random_bytes(16)) . '.' . self::ALLOWED_MIMES[$mime];
@@ -109,7 +109,7 @@ class ImageService {
 		try {
 			$file = $this->folder()->getFile($image->getFileName());
 		} catch (NotFoundException) {
-			throw new DoesNotExistException('Image file not found');
+			throw new DoesNotExistException('Bilddatei nicht gefunden');
 		}
 
 		return [

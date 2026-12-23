@@ -183,7 +183,7 @@ class ProtocolEntryService {
 	 */
 	private function checkProtocolNotLocked(Meeting $meeting): void {
 		if ($meeting->getProtocolStatus() === Meeting::PROTOCOL_STATUS_APPROVED) {
-			throw new ConflictException('The protocol of an approved meeting is locked');
+			throw new ConflictException('Das Protokoll einer genehmigten Sitzung ist gesperrt');
 		}
 	}
 
@@ -203,7 +203,7 @@ class ProtocolEntryService {
 		if ($this->roleService->isChair()) {
 			return;
 		}
-		throw new ForbiddenException('Only the author, a board-member minute-taker or the chair can change this protocol entry');
+		throw new ForbiddenException('Nur der Autor, ein Vorstandsmitglied als Schriftführer oder die Sitzungsleitung kann diesen Protokolleintrag ändern');
 	}
 
 	/**
@@ -212,7 +212,7 @@ class ProtocolEntryService {
 	private function requireUserId(): string {
 		$userId = $this->roleService->getCurrentUserId();
 		if ($userId === null) {
-			throw new ForbiddenException('Login required');
+			throw new ForbiddenException('Anmeldung erforderlich');
 		}
 		return $userId;
 	}

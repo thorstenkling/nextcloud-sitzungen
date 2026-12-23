@@ -179,7 +179,7 @@ export async function endMeeting(id: number): Promise<Meeting> {
 	return data
 }
 
-export async function approveMeeting(id: number): Promise<{ meeting: Meeting; pdfPath: string }> {
+export async function approveMeeting(id: number): Promise<{ meeting: Meeting; pdfPath: string; pdfFileId: number }> {
 	const { data } = await axios.post(apiUrl(`/meetings/${id}/approve`))
 	return data
 }

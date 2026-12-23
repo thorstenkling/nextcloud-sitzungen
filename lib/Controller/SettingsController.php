@@ -75,7 +75,7 @@ class SettingsController extends Controller {
 		try {
 			return new DataResponse($this->settingsService->updateType($id, $name, $defaultLocation, $defaultTime));
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Type not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Typ nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (\InvalidArgumentException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		}
@@ -90,7 +90,7 @@ class SettingsController extends Controller {
 			$this->settingsService->deleteType($id);
 			return new DataResponse([]);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Type not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Typ nicht gefunden'], Http::STATUS_NOT_FOUND);
 		}
 	}
 
@@ -115,7 +115,7 @@ class SettingsController extends Controller {
 		try {
 			return new DataResponse($this->settingsService->createItem($id, $title), Http::STATUS_CREATED);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Type not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Typ nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (\InvalidArgumentException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		}
@@ -130,7 +130,7 @@ class SettingsController extends Controller {
 			$this->settingsService->deleteItem($id);
 			return new DataResponse([]);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Item not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Punkt nicht gefunden'], Http::STATUS_NOT_FOUND);
 		}
 	}
 
@@ -143,7 +143,7 @@ class SettingsController extends Controller {
 		try {
 			return new DataResponse($this->settingsService->updateItem($id, $title));
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Item not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Punkt nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (\InvalidArgumentException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		}
@@ -158,7 +158,7 @@ class SettingsController extends Controller {
 		try {
 			return new DataResponse($this->settingsService->reorderItems($id, $ids));
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Type not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Typ nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (\InvalidArgumentException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		}

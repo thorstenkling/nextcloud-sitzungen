@@ -73,17 +73,17 @@ class SettingsService {
 		$chairGroup = trim($chairGroup);
 		$memberGroup = trim($memberGroup);
 		if ($this->groupManager->get($chairGroup) === null) {
-			throw new \InvalidArgumentException('Unknown chair group: ' . $chairGroup);
+			throw new \InvalidArgumentException('Unbekannte Gruppe für die Sitzungsleitung: ' . $chairGroup);
 		}
 		if ($this->groupManager->get($memberGroup) === null) {
-			throw new \InvalidArgumentException('Unknown member group: ' . $memberGroup);
+			throw new \InvalidArgumentException('Unbekannte Mitgliedergruppe: ' . $memberGroup);
 		}
 
 		$pdfFolder = trim($pdfFolder);
 		$pdfFolder = trim($pdfFolder, '/');
 		if ($pdfFolder === '' || mb_strlen($pdfFolder) > 256
 			|| in_array('..', explode('/', $pdfFolder), true)) {
-			throw new \InvalidArgumentException('Invalid PDF folder');
+			throw new \InvalidArgumentException('Ungültiger PDF-Ordner');
 		}
 
 		$this->appConfig->setValueString(Application::APP_ID, RoleService::CONFIG_CHAIR_GROUP, $chairGroup);
@@ -295,7 +295,7 @@ class SettingsService {
 		if (count($ids) !== count($expected)
 			|| count($ids) !== count(array_unique($ids))
 			|| array_diff($ids, $expected) !== []) {
-			throw new \InvalidArgumentException('Id list must be an exact permutation of the existing ids');
+			throw new \InvalidArgumentException('Die ID-Liste muss exakt den vorhandenen IDs entsprechen');
 		}
 	}
 
@@ -305,7 +305,7 @@ class SettingsService {
 	private function validateName(string $name): string {
 		$name = trim($name);
 		if ($name === '' || mb_strlen($name) > 256) {
-			throw new \InvalidArgumentException('Invalid name');
+			throw new \InvalidArgumentException('Ungültiger Name');
 		}
 
 		return $name;
@@ -323,7 +323,7 @@ class SettingsService {
 			return null;
 		}
 		if (mb_strlen($defaultLocation) > 256) {
-			throw new \InvalidArgumentException('Invalid location');
+			throw new \InvalidArgumentException('Ungültiger Ort');
 		}
 
 		return $defaultLocation;
@@ -343,7 +343,7 @@ class SettingsService {
 			return null;
 		}
 		if (!preg_match('/^([01]?\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/', $defaultTime, $matches)) {
-			throw new \InvalidArgumentException('Invalid default time');
+			throw new \InvalidArgumentException('Ungültige Standard-Uhrzeit');
 		}
 		$parts = array_map('intval', explode(':', $defaultTime));
 

@@ -51,14 +51,14 @@ class MeetingController extends ApiController {
 	#[NoCSRFRequired]
 	public function create(string $startDate, ?string $endDate = null, ?int $typeId = null): DataResponse {
 		if ($typeId === null) {
-			return new DataResponse(['message' => 'Meeting type required'], Http::STATUS_BAD_REQUEST);
+			return new DataResponse(['message' => 'Sitzungstyp erforderlich'], Http::STATUS_BAD_REQUEST);
 		}
 
 		try {
 			$start = new \DateTime($startDate);
 			$end = $endDate !== null && trim($endDate) !== '' ? new \DateTime($endDate) : null;
 		} catch (\Exception) {
-			return new DataResponse(['message' => 'Invalid date format'], Http::STATUS_BAD_REQUEST);
+			return new DataResponse(['message' => 'Ungültiges Datumsformat'], Http::STATUS_BAD_REQUEST);
 		}
 
 		try {
@@ -84,7 +84,7 @@ class MeetingController extends ApiController {
 			$result = $this->meetingService->getMeetingDetails($id);
 			return new DataResponse($result);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Sitzung nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		}
@@ -103,7 +103,7 @@ class MeetingController extends ApiController {
 			$meeting = $this->meetingService->finalizeAgenda($id);
 			return new DataResponse($meeting);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Sitzung nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		} catch (ConflictException $e) {
@@ -126,7 +126,7 @@ class MeetingController extends ApiController {
 			$meeting = $this->meetingService->sendAgenda($id);
 			return new DataResponse($meeting);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Sitzung nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		} catch (ConflictException $e) {
@@ -147,7 +147,7 @@ class MeetingController extends ApiController {
 			$meeting = $this->meetingService->startMeeting($id);
 			return new DataResponse($meeting);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Sitzung nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		} catch (ConflictException $e) {
@@ -168,7 +168,7 @@ class MeetingController extends ApiController {
 			$meeting = $this->meetingService->endMeeting($id);
 			return new DataResponse($meeting);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Sitzung nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		} catch (ConflictException $e) {
@@ -188,14 +188,14 @@ class MeetingController extends ApiController {
 	public function setMinuteTaker(int $id, string $userId): DataResponse {
 		$userId = trim($userId);
 		if ($userId === '') {
-			return new DataResponse(['message' => 'Invalid userId'], Http::STATUS_BAD_REQUEST);
+			return new DataResponse(['message' => 'Ungültige Benutzer-ID'], Http::STATUS_BAD_REQUEST);
 		}
 
 		try {
 			$meeting = $this->meetingService->setMinuteTaker($id, $userId);
 			return new DataResponse($meeting);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Sitzung nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		} catch (\InvalidArgumentException $e) {
@@ -219,7 +219,7 @@ class MeetingController extends ApiController {
 			$meeting = $this->meetingService->setLocation($id, $location);
 			return new DataResponse($meeting);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Sitzung nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		} catch (\InvalidArgumentException $e) {
@@ -242,14 +242,14 @@ class MeetingController extends ApiController {
 	public function setChair(int $id, string $userId): DataResponse {
 		$userId = trim($userId);
 		if ($userId === '') {
-			return new DataResponse(['message' => 'Invalid userId'], Http::STATUS_BAD_REQUEST);
+			return new DataResponse(['message' => 'Ungültige Benutzer-ID'], Http::STATUS_BAD_REQUEST);
 		}
 
 		try {
 			$meeting = $this->meetingService->setChair($id, $userId);
 			return new DataResponse($meeting);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Sitzung nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		} catch (\InvalidArgumentException $e) {
@@ -272,7 +272,7 @@ class MeetingController extends ApiController {
 			$meeting = $this->meetingService->approveAgenda($id);
 			return new DataResponse($meeting);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Sitzung nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		} catch (ConflictException $e) {
@@ -286,7 +286,7 @@ class MeetingController extends ApiController {
 	 * exported into the approving user's files (chair only)
 	 *
 	 * @param int $id
-	 * @return DataResponse<Http::STATUS_OK, array{meeting: \OCA\Sitzungen\Db\Meeting, pdfPath: string}, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN|Http::STATUS_CONFLICT, array{message: string}, array{}>
+	 * @return DataResponse<Http::STATUS_OK, array{meeting: \OCA\Sitzungen\Db\Meeting, pdfPath: string, pdfFileId: int}, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN|Http::STATUS_CONFLICT, array{message: string}, array{}>
 	 */
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
@@ -295,7 +295,7 @@ class MeetingController extends ApiController {
 			$result = $this->meetingService->approveMeeting($id);
 			return new DataResponse($result);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Sitzung nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		} catch (ConflictException $e) {
@@ -308,7 +308,7 @@ class MeetingController extends ApiController {
 	 * entries and export it as PDF (chair only)
 	 *
 	 * @param int $id
-	 * @return DataResponse<Http::STATUS_OK, array{meeting: \OCA\Sitzungen\Db\Meeting, pdfPath: string}, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN|Http::STATUS_CONFLICT, array{message: string}, array{}>
+	 * @return DataResponse<Http::STATUS_OK, array{meeting: \OCA\Sitzungen\Db\Meeting, pdfPath: string, pdfFileId: int}, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN|Http::STATUS_CONFLICT, array{message: string}, array{}>
 	 */
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
@@ -340,7 +340,7 @@ class MeetingController extends ApiController {
 			$this->meetingService->deleteMeeting($id);
 			return new DataResponse([]);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Sitzung nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		} catch (ConflictException $e) {

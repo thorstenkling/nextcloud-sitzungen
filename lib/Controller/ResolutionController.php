@@ -37,7 +37,7 @@ class ResolutionController extends ApiController {
 	public function create(int $id, string $title, ?string $description = null): DataResponse {
 		$title = trim($title);
 		if ($title === '' || mb_strlen($title) > 256) {
-			return new DataResponse(['message' => 'Invalid title'], Http::STATUS_BAD_REQUEST);
+			return new DataResponse(['message' => 'Ungültiger Titel'], Http::STATUS_BAD_REQUEST);
 		}
 		if ($description !== null) {
 			$description = trim($description);
@@ -50,7 +50,7 @@ class ResolutionController extends ApiController {
 			$resolution = $this->resolutionService->createResolution($id, $title, $description);
 			return new DataResponse($resolution, Http::STATUS_CREATED);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Agenda item not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Tagesordnungspunkt nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		}
@@ -83,7 +83,7 @@ class ResolutionController extends ApiController {
 		try {
 			return new DataResponse($this->resolutionService->getResolution($id));
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Resolution not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Beschluss nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		}
@@ -100,7 +100,7 @@ class ResolutionController extends ApiController {
 	public function search(string $query = ''): DataResponse {
 		$query = trim($query);
 		if ($query === '') {
-			return new DataResponse(['message' => 'Query required'], Http::STATUS_BAD_REQUEST);
+			return new DataResponse(['message' => 'Suchbegriff erforderlich'], Http::STATUS_BAD_REQUEST);
 		}
 
 		try {
@@ -123,17 +123,17 @@ class ResolutionController extends ApiController {
 	public function vote(int $id, string $userId, string $vote): DataResponse {
 		$userId = trim($userId);
 		if ($userId === '') {
-			return new DataResponse(['message' => 'Invalid userId'], Http::STATUS_BAD_REQUEST);
+			return new DataResponse(['message' => 'Ungültige Benutzer-ID'], Http::STATUS_BAD_REQUEST);
 		}
 		if (!in_array($vote, ResolutionVote::VOTES, true)) {
-			return new DataResponse(['message' => 'Invalid vote'], Http::STATUS_BAD_REQUEST);
+			return new DataResponse(['message' => 'Ungültige Stimme'], Http::STATUS_BAD_REQUEST);
 		}
 
 		try {
 			$voteEntity = $this->resolutionService->vote($id, $userId, $vote);
 			return new DataResponse($voteEntity);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Resolution not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Beschluss nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		} catch (\InvalidArgumentException $e) {

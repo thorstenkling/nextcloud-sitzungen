@@ -46,13 +46,13 @@ class ParticipantService {
 
 		$user = $this->userManager->get($userId);
 		if ($user === null) {
-			throw new \InvalidArgumentException('Unknown user: ' . $userId);
+			throw new \InvalidArgumentException('Unbekannter Benutzer: ' . $userId);
 		}
 		if (!$this->roleService->isBoardMember($user)) {
-			throw new \InvalidArgumentException('User is not a board member: ' . $userId);
+			throw new \InvalidArgumentException('Benutzer ist kein Vorstandsmitglied: ' . $userId);
 		}
 		if ($this->participantMapper->findOneByMeetingAndUser($meetingId, $userId) !== null) {
-			throw new ConflictException('User is already marked as present: ' . $userId);
+			throw new ConflictException('Benutzer ist bereits als anwesend markiert: ' . $userId);
 		}
 
 		$participant = new Participant();
@@ -106,7 +106,7 @@ class ParticipantService {
 	 */
 	private function requireNotApproved(Meeting $meeting): void {
 		if ($meeting->getProtocolStatus() === Meeting::PROTOCOL_STATUS_APPROVED) {
-			throw new ConflictException('An approved meeting is read-only');
+			throw new ConflictException('Eine genehmigte Sitzung ist schreibgeschützt');
 		}
 	}
 }

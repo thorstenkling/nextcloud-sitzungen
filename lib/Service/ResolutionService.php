@@ -83,10 +83,10 @@ class ResolutionService {
 
 		$user = $this->userManager->get($userId);
 		if ($user === null) {
-			throw new \InvalidArgumentException('Unknown user: ' . $userId);
+			throw new \InvalidArgumentException('Unbekannter Benutzer: ' . $userId);
 		}
 		if (!$this->roleService->isBoardMember($user)) {
-			throw new \InvalidArgumentException('User is not a board member: ' . $userId);
+			throw new \InvalidArgumentException('Benutzer ist kein Vorstandsmitglied: ' . $userId);
 		}
 
 		$now = new \DateTime('now');

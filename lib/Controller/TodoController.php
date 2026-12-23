@@ -45,19 +45,19 @@ class TodoController extends ApiController {
 	): DataResponse {
 		$title = trim($title);
 		if ($title === '' || mb_strlen($title) > 256) {
-			return new DataResponse(['message' => 'Invalid title'], Http::STATUS_BAD_REQUEST);
+			return new DataResponse(['message' => 'Ungültiger Titel'], Http::STATUS_BAD_REQUEST);
 		}
 		$description = $this->normalizeOptionalText($description);
 		$deadlineDate = $this->parseDeadline($deadline);
 		if ($deadline !== null && trim($deadline) !== '' && $deadlineDate === null) {
-			return new DataResponse(['message' => 'Invalid deadline format'], Http::STATUS_BAD_REQUEST);
+			return new DataResponse(['message' => 'Ungültiges Format der Fälligkeit'], Http::STATUS_BAD_REQUEST);
 		}
 
 		try {
 			$todo = $this->todoService->createTodo($id, $title, $description, $assignees ?? [], $deadlineDate);
 			return new DataResponse($todo, Http::STATUS_CREATED);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Agenda item not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Tagesordnungspunkt nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		} catch (\InvalidArgumentException $e) {
@@ -92,7 +92,7 @@ class TodoController extends ApiController {
 		try {
 			return new DataResponse($this->todoService->getTodo($id));
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'To-do not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Todo nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		}
@@ -121,28 +121,28 @@ class TodoController extends ApiController {
 		?string $status = null,
 	): DataResponse {
 		if ($title === null && $description === null && $assignees === null && $deadline === null && $status === null) {
-			return new DataResponse(['message' => 'Nothing to update'], Http::STATUS_BAD_REQUEST);
+			return new DataResponse(['message' => 'Nichts zu aktualisieren'], Http::STATUS_BAD_REQUEST);
 		}
 		if ($title !== null) {
 			$title = trim($title);
 			if ($title === '' || mb_strlen($title) > 256) {
-				return new DataResponse(['message' => 'Invalid title'], Http::STATUS_BAD_REQUEST);
+				return new DataResponse(['message' => 'Ungültiger Titel'], Http::STATUS_BAD_REQUEST);
 			}
 		}
 		if ($status !== null && !in_array($status, Todo::STATUSES, true)) {
-			return new DataResponse(['message' => 'Invalid status'], Http::STATUS_BAD_REQUEST);
+			return new DataResponse(['message' => 'Ungültiger Status'], Http::STATUS_BAD_REQUEST);
 		}
 		$description = $this->normalizeOptionalText($description);
 		$deadlineDate = $this->parseDeadline($deadline);
 		if ($deadline !== null && trim($deadline) !== '' && $deadlineDate === null) {
-			return new DataResponse(['message' => 'Invalid deadline format'], Http::STATUS_BAD_REQUEST);
+			return new DataResponse(['message' => 'Ungültiges Format der Fälligkeit'], Http::STATUS_BAD_REQUEST);
 		}
 
 		try {
 			$todo = $this->todoService->updateTodo($id, $title, $description, $assignees, $deadlineDate, $status);
 			return new DataResponse($todo);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'To-do not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Todo nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		} catch (\InvalidArgumentException $e) {
@@ -163,7 +163,7 @@ class TodoController extends ApiController {
 			$todo = $this->todoService->deleteTodo($id);
 			return new DataResponse($todo);
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'To-do not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Todo nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		}

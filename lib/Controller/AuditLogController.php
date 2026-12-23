@@ -35,7 +35,7 @@ class AuditLogController extends ApiController {
 		try {
 			return new DataResponse($this->auditLogService->listForMeeting($id));
 		} catch (DoesNotExistException) {
-			return new DataResponse(['message' => 'Meeting not found'], Http::STATUS_NOT_FOUND);
+			return new DataResponse(['message' => 'Sitzung nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		}

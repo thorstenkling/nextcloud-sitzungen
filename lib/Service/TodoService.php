@@ -172,10 +172,10 @@ class TodoService {
 		$userId = $this->roleService->getCurrentUserId();
 		$minuteTaker = $meeting->getMinuteTaker();
 		if ($userId === null || $minuteTaker === null || $userId !== $minuteTaker) {
-			throw new ForbiddenException('Only the meeting\'s minute-taker can manage to-dos');
+			throw new ForbiddenException('Nur der Schriftführer der Sitzung kann Todos verwalten');
 		}
 		if (!$this->roleService->isBoardMember()) {
-			throw new ForbiddenException('Only a board-member minute-taker can manage to-dos');
+			throw new ForbiddenException('Nur ein Vorstandsmitglied als Schriftführer kann Todos verwalten');
 		}
 		return $userId;
 	}
@@ -187,10 +187,10 @@ class TodoService {
 	private function validateAssignees(array $assignees): void {
 		foreach ($assignees as $userId) {
 			if (!is_string($userId) || trim($userId) === '') {
-				throw new \InvalidArgumentException('Invalid assignee');
+				throw new \InvalidArgumentException('Ungültiger Zuständiger');
 			}
 			if ($this->userManager->get($userId) === null) {
-				throw new \InvalidArgumentException('Unknown user: ' . $userId);
+				throw new \InvalidArgumentException('Unbekannter Benutzer: ' . $userId);
 			}
 		}
 	}
