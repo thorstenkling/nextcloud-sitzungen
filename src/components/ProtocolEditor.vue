@@ -3,7 +3,6 @@ import { reactive, ref, watch } from 'vue'
 import { EditorContent, useEditor } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
 import Image from '@tiptap/extension-image'
-import Placeholder from '@tiptap/extension-placeholder'
 import { errorMessage, uploadProtocolEntryImage } from '../api'
 
 const props = defineProps<{
@@ -11,8 +10,6 @@ const props = defineProps<{
 	modelValue: string
 	/** false renders the read-only view instead of the editor */
 	editable: boolean
-	/** placeholder text shown in an empty editor */
-	placeholder?: string
 	/**
 	 * Ensures a protocol entry exists on the server and returns its id.
 	 * Required before the first image upload: new entries are created
@@ -30,7 +27,10 @@ const emit = defineEmits<{
 }>()
 
 // Link and Underline are bundled in StarterKit v3; links must not open
-// on click while editing.
+// on click while editing. Heading levels are remapped one step down
+// (toolbar H1 -> h2, H2 -> h3, H3 -> h4): entry headings must stay
+// below the document title size in the generated PDF, where a real
+// h1 would render larger than the title itself.
 const editor = useEditor({
 	content: props.modelValue,
 	editable: props.editable,
@@ -41,9 +41,6 @@ const editor = useEditor({
 			},
 		}),
 		Image,
-		Placeholder.configure({
-			placeholder: props.placeholder ?? '',
-		}),
 	],
 	onUpdate: () => {
 		emit('update:modelValue', editor.value?.getHTML() ?? '')
@@ -65,9 +62,9 @@ function refreshActive() {
 	active.italic = e.isActive('italic')
 	active.underline = e.isActive('underline')
 	active.strike = e.isActive('strike')
-	active.heading1 = e.isActive('heading', { level: 1 })
-	active.heading2 = e.isActive('heading', { level: 2 })
-	active.heading3 = e.isActive('heading', { level: 3 })
+	active.heading1 = e.isActive('heading', { level: 2 })
+	active.heading2 = e.isActive('heading', { level: 3 })
+	active.heading3 = e.isActive('heading', { level: 4 })
 	active.bulletList = e.isActive('bulletList')
 	active.orderedList = e.isActive('orderedList')
 	active.blockquote = e.isActive('blockquote')
@@ -187,7 +184,7 @@ async function onImagePicked(event: Event) {
 					:class="{ 'is-active': active.heading1 }"
 					title="Überschrift 1"
 					@mousedown.prevent
-					@click="editor?.chain().focus().toggleHeading({ level: 1 }).run()">
+					@click="editor?.chain().focus().toggleHeading({ level: 2 }).run()">
 					H1
 				</button>
 				<button
@@ -196,7 +193,7 @@ async function onImagePicked(event: Event) {
 					:class="{ 'is-active': active.heading2 }"
 					title="Überschrift 2"
 					@mousedown.prevent
-					@click="editor?.chain().focus().toggleHeading({ level: 2 }).run()">
+					@click="editor?.chain().focus().toggleHeading({ level: 3 }).run()">
 					H2
 				</button>
 				<button
@@ -205,7 +202,7 @@ async function onImagePicked(event: Event) {
 					:class="{ 'is-active': active.heading3 }"
 					title="Überschrift 3"
 					@mousedown.prevent
-					@click="editor?.chain().focus().toggleHeading({ level: 3 }).run()">
+					@click="editor?.chain().focus().toggleHeading({ level: 4 }).run()">
 					H3
 				</button>
 				<button
@@ -352,14 +349,6 @@ async function onImagePicked(event: Event) {
 	outline: none;
 }
 
-.protocol-input :deep(.tiptap .is-empty::before) {
-	content: attr(data-placeholder);
-	color: var(--color-text-maxcontrast);
-	float: left;
-	height: 0;
-	pointer-events: none;
-}
-
 .protocol-input :deep(img) {
 	max-width: 100%;
 	height: auto;
@@ -385,9 +374,41 @@ async function onImagePicked(event: Event) {
 	background: var(--color-background-dark);
 }
 
-.protocol-readonly :deep(h1),
-.protocol-readonly :deep(h2),
-.protocol-readonly :deep(h3) {
+/* Nextcloud core CSS neutralizes rich text formatting globally
+   (reset with font-size:100%/font-weight:inherit on h1-h6,
+   em{font-style:normal;color:maxcontrast},
+   a{color:main-text;text-decoration:none}), so it is restored
+   here for both the editing surface and the read-only view.
+   Heading sizes mirror the PDF: toolbar H1 produces h2, H2
+   produces h3 and H3 produces h4 at 2pt less than h3; a legacy
+   h1 is shown like an h2. */
+.protocol-input :deep(em),
+.protocol-input :deep(i) {
+	font-style: italic;
+	color: inherit;
+}
+
+.protocol-input :deep(a) {
+	color: #00c;
+	text-decoration: underline;
+}
+
+.protocol-input :deep(h1),
+.protocol-input :deep(h2) {
+	font-size: 1.5em;
+	font-weight: bold;
+	margin: 0.5em 0;
+}
+
+.protocol-input :deep(h3) {
+	font-size: 1.17em;
+	font-weight: bold;
+	margin: 0.5em 0;
+}
+
+.protocol-input :deep(h4) {
+	font-size: calc(1.17em - 2pt);
+	font-weight: bold;
 	margin: 0.5em 0;
 }
 
@@ -395,10 +416,23 @@ async function onImagePicked(event: Event) {
 	margin: 0.25em 0;
 }
 
-.protocol-readonly :deep(ul),
-.protocol-readonly :deep(ol) {
+/* Nextcloud core CSS breaks list rendering (reset with margin/padding:0
+   on ul/ol/li pushes the markers outside the box; ul{list-style:none}
+   removes bullets entirely) — restore standard list rendering for both
+   the editing surface and the read-only view, mirroring the PDF output:
+   markers inside the box, item text indented. */
+.protocol-input :deep(ul),
+.protocol-input :deep(ol) {
 	margin: 0.25em 0;
 	padding-left: 24px;
+}
+
+.protocol-input :deep(ul) {
+	list-style-type: disc;
+}
+
+.protocol-input :deep(ol) {
+	list-style-type: decimal;
 }
 
 .protocol-readonly :deep(blockquote) {

@@ -19,7 +19,7 @@ class RichTextSanitizer {
 	private const ALLOWED_TAGS = [
 		'b', 'strong', 'i', 'em', 'u', 's',
 		'ul', 'ol', 'li', 'br', 'p', 'div', 'span',
-		'h1', 'h2', 'h3', 'a', 'img', 'blockquote', 'code', 'pre',
+		'h1', 'h2', 'h3', 'h4', 'a', 'img', 'blockquote', 'code', 'pre',
 	];
 
 	/** Attributes kept per tag; everything else (event handlers, style, ...) is stripped. */

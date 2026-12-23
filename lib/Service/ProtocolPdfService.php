@@ -193,6 +193,14 @@ class ProtocolPdfService {
 			. '.meta{color:#666;font-size:9pt;}'
 			. '.agenda-plain{list-style:none;margin:0;padding-left:0;}'
 			. '.entry{margin-bottom:10pt;page-break-inside:avoid;}'
+			// entry headings come from the editor toolbar, which maps
+			// H1 -> h2, H2 -> h3, H3 -> h4 (2pt smaller than h3).
+			// h2/h3 keep the dompdf defaults (1.5em/1.17em, bold);
+			// h4 would default to body size, so it is set explicitly:
+			// h3 is 1.17em of the 11pt body = 12.87pt, minus 2pt.
+			// A legacy h1 in entry content is rendered like an h2.
+			. '.entry h1{font-size:1.5em;}'
+			. '.entry h4{font-size:10.87pt;font-weight:bold;}'
 			. '.image-note{color:#666;font-size:9pt;font-style:italic;}'
 			. '</style></head><body>';
 

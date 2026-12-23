@@ -948,7 +948,6 @@ watch(() => route.params.id, async () => {
 						<ProtocolEditor
 							:model-value="protocolDrafts[item.id] ?? ''"
 							:editable="canEditProtocol(item)"
-							:placeholder="'Protokoll zu „' + item.title + '“ …'"
 							:ensure-entry="() => ensureProtocolEntry(item)"
 							@update:model-value="onProtocolUpdate(item, $event)"
 							@save="onProtocolSave(item)"
