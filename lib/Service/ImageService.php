@@ -105,6 +105,18 @@ class ImageService {
 	 */
 	public function getImageData(int $id): array {
 		$this->roleService->requireBoardMember();
+		return $this->loadImageData($id);
+	}
+
+	/**
+	 * Loads the image bytes and mime type without a permission check.
+	 * Callers must ensure the current user is allowed to see the image
+	 * (e.g. board membership) before calling this.
+	 *
+	 * @return array{content: string, mime: string}
+	 * @throws DoesNotExistException if the image or its file does not exist
+	 */
+	public function loadImageData(int $id): array {
 		$image = $this->imageMapper->findById($id);
 		try {
 			$file = $this->folder()->getFile($image->getFileName());

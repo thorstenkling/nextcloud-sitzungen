@@ -14,6 +14,7 @@ use OCA\Sitzungen\Db\ParticipantMapper;
 use OCA\Sitzungen\Db\ProtocolEntry;
 use OCA\Sitzungen\Db\ProtocolEntryMapper;
 use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\Defaults;
 use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
@@ -38,6 +39,8 @@ class ProtocolPdfService {
 		private RichTextSanitizer $richTextSanitizer,
 		private IUserManager $userManager,
 		private IConfig $config,
+		private ImageService $imageService,
+		private Defaults $defaults,
 	) {
 	}
 
@@ -122,11 +125,33 @@ class ProtocolPdfService {
 		};
 		$displayName = fn (string $userId): string => $this->userManager->get($userId)?->getDisplayName() ?? $userId;
 
+		// design follows the Nextcloud "Design" admin settings (theming):
+		// primary color for all headings, instance name and logo in the
+		// page header that dompdf repeats on every page (position: fixed)
+		$primary = $this->primaryColor();
+
 		$html = '<!DOCTYPE html><html><head><meta charset="utf-8">'
-			. '<style>body{font-family:Helvetica,sans-serif;font-size:11pt;color:#222;}'
-			. 'h1{font-size:18pt;} h2{font-size:13pt;margin-top:20pt;border-bottom:1px solid #999;padding-bottom:4pt;}'
-			. 'h3{font-size:11pt;margin-bottom:4pt;} .meta{color:#666;font-size:9pt;}'
-			. '.entry{margin-bottom:10pt;}</style></head><body>';
+			. '<style>'
+			. '@page{margin:110pt 50pt 60pt 50pt;}'
+			. 'body{font-family:Helvetica,sans-serif;font-size:11pt;color:#222;}'
+			. '#page-header{position:fixed;top:-85pt;left:0;right:0;height:60pt;'
+			. 'border-bottom:1.5pt solid ' . $primary . ';}'
+			. '#page-header table{width:100%;border-collapse:collapse;}'
+			. '#page-header td{vertical-align:middle;padding:0;border:none;}'
+			. '#page-header .header-name{font-size:13pt;font-weight:bold;color:' . $primary . ';}'
+			. '#page-header .header-logo{text-align:right;}'
+			. 'h1{font-size:18pt;color:' . $primary . ';}'
+			. 'h2{font-size:13pt;margin-top:20pt;border-bottom:1px solid ' . $primary . ';padding-bottom:4pt;color:' . $primary . ';page-break-after:avoid;}'
+			. 'h3{font-size:11pt;margin-bottom:4pt;color:' . $primary . ';page-break-after:avoid;}'
+			. '.meta{color:#666;font-size:9pt;}'
+			. '.entry{margin-bottom:10pt;page-break-inside:avoid;}'
+			. '.image-note{color:#666;font-size:9pt;font-style:italic;}'
+			. '</style></head><body>';
+
+		$html .= '<div id="page-header"><table><tr>'
+			. '<td class="header-name">' . $e($this->defaults->getName()) . '</td>'
+			. '<td class="header-logo">' . $this->logoTag() . '</td>'
+			. '</tr></table></div>';
 
 		$html .= '<h1>Protokoll: ' . $e($meeting->getTitle()) . '</h1>';
 		// the actual end (a UTC instant) wins; a planned end_date is a
@@ -158,15 +183,132 @@ class ProtocolPdfService {
 			$item = $data['item'];
 			$html .= '<h3>TOP ' . $e((string)($item->getPosition() + 1)) . ': ' . $e($item->getTitle()) . '</h3>';
 			foreach ($data['entries'] as $entry) {
-				$html .= '<p class="entry"><strong>' . $e($displayName($entry->getAuthor())) . '</strong>'
+				$content = nl2br($this->richTextSanitizer->sanitize((string)$entry->getContent()));
+				// div (not p): the rich text content contains block-level
+				// tags itself, which would auto-close a surrounding <p>
+				$html .= '<div class="entry"><strong>' . $e($displayName($entry->getAuthor())) . '</strong>'
 					. ' <span class="meta">(' . $e($formatInstant($entry->getCreatedAt())) . ')</span><br>'
-					. nl2br($this->richTextSanitizer->sanitize((string)$entry->getContent())) . '</p>';
+					. $this->embedImages($content) . '</div>';
 			}
 		}
 
 		$html .= '</body></html>';
 
 		return $html;
+	}
+
+	/**
+	 * Replaces <img> tags that point at the image serving endpoint with
+	 * inline data URIs so dompdf can render them (it cannot fetch the
+	 * authenticated endpoint). Images are scaled down to fit the page via
+	 * width/height attributes. Images that cannot be loaded (unknown id,
+	 * missing file, external URL) are replaced by their alt text.
+	 */
+	private function embedImages(string $html): string {
+		if (stripos($html, '<img') === false) {
+			return $html;
+		}
+
+		$doc = new \DOMDocument();
+		$previous = libxml_use_internal_errors(true);
+		$doc->loadHTML(
+			'<?xml encoding="UTF-8"><html><body><div id="sz-pdf-root">' . $html . '</div></body></html>',
+			LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD,
+		);
+		libxml_clear_errors();
+		libxml_use_internal_errors($previous);
+
+		$root = $doc->getElementById('sz-pdf-root');
+		if (!$root instanceof \DOMElement) {
+			return $html;
+		}
+
+		foreach (iterator_to_array($root->getElementsByTagName('img')) as $img) {
+			if (!$img instanceof \DOMElement) {
+				continue;
+			}
+			$src = $img->getAttribute('src');
+			$data = null;
+			if (preg_match('#/apps/sitzungen/api/v1/images/(\d+)#', $src, $m) === 1) {
+				try {
+					$data = $this->imageService->loadImageData((int)$m[1]);
+				} catch (\Throwable) {
+					$data = null;
+				}
+			}
+			if ($data === null) {
+				// not loadable: keep the information as text instead of a
+				// broken image
+				$note = trim($img->getAttribute('alt'));
+				$replacement = $doc->createElement('span', $note !== '' ? '[Bild: ' . $note . ']' : '[Bild nicht verfügbar]');
+				$replacement->setAttribute('class', 'image-note');
+				$img->parentNode?->insertBefore($replacement, $img);
+				$img->parentNode?->removeChild($img);
+				continue;
+			}
+			$img->setAttribute('src', 'data:' . $data['mime'] . ';base64,' . base64_encode($data['content']));
+			[$width, $height] = $this->scaledDimensions($data['content'], 620, 720);
+			if ($width !== null && $height !== null) {
+				$img->setAttribute('width', (string)$width);
+				$img->setAttribute('height', (string)$height);
+			}
+		}
+
+		$out = '';
+		foreach ($root->childNodes as $child) {
+			$out .= $doc->saveHTML($child);
+		}
+		return trim($out);
+	}
+
+	/**
+	 * Themed primary color from the Nextcloud "Design" admin settings,
+	 * validated before being inlined into the CSS.
+	 */
+	private function primaryColor(): string {
+		$color = trim($this->defaults->getColorPrimary());
+		if (preg_match('/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/', $color) !== 1) {
+			return '#0082c9';
+		}
+		return $color;
+	}
+
+	/**
+	 * <img> tag for the themed logo (Nextcloud "Design" admin settings),
+	 * embedded as data URI and scaled to the header height. Empty string
+	 * when no logo is configured.
+	 */
+	private function logoTag(): string {
+		$logo = $this->defaults->getLogoImage();
+		if ($logo === null || $logo['content'] === '') {
+			return '';
+		}
+		[$width, $height] = $this->scaledDimensions($logo['content'], 200, 48);
+		$attr = $width !== null && $height !== null
+			? ' width="' . $width . '" height="' . $height . '"'
+			: '';
+		return '<img src="data:' . $logo['mimeType'] . ';base64,' . base64_encode($logo['content'])
+			. '" alt="Logo"' . $attr . '>';
+	}
+
+	/**
+	 * Scales an image proportionally to fit into maxWidth x maxHeight
+	 * (CSS px; dompdf renders 1px as 0.75pt).
+	 *
+	 * @return array{?int, ?int} width and height, or [null, null] when the
+	 *         image dimensions cannot be determined
+	 */
+	private function scaledDimensions(string $content, int $maxWidth, int $maxHeight): array {
+		$size = @getimagesizefromstring($content);
+		if ($size === false) {
+			return [null, null];
+		}
+		[$width, $height] = $size;
+		if ($width <= 0 || $height <= 0) {
+			return [null, null];
+		}
+		$scale = min(1, $maxWidth / $width, $maxHeight / $height);
+		return [(int)round($width * $scale), (int)round($height * $scale)];
 	}
 
 	/**
