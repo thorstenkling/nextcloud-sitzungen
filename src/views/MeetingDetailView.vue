@@ -1056,27 +1056,27 @@ watch(() => route.params.id, async () => {
 						@dragend="resetDrag"
 						@mouseup="dragArmed = null">
 						<span class="pos">{{ index + 1 }}</span>
-						<input
-							v-if="editingItemId === item.id"
-							v-model="editingTitle"
-							class="agenda-edit-input"
-							type="text"
-							maxlength="256"
-							aria-label="Tagesordnungspunkt bearbeiten"
-							:disabled="busy !== null"
-							@keydown.enter.prevent="saveEdit(item)"
-							@keydown.esc.prevent="cancelEdit"
-							@blur="saveEdit(item)">
-						<span v-else class="agenda-title">{{ item.title }}</span>
-						<span class="meta">
-							<template v-if="!item.fromTypeDefault">
-								{{ item.createdByDisplayName ?? item.createdBy }} ·
+						<div class="agenda-title-block">
+							<input
+								v-if="editingItemId === item.id"
+								v-model="editingTitle"
+								class="agenda-edit-input"
+								type="text"
+								maxlength="256"
+								aria-label="Tagesordnungspunkt bearbeiten"
+								:disabled="busy !== null"
+								@keydown.enter.prevent="saveEdit(item)"
+								@keydown.esc.prevent="cancelEdit"
+								@blur="saveEdit(item)">
+							<span v-else class="agenda-title">{{ item.title }}</span>
+							<span v-if="!item.fromTypeDefault" class="meta">
+								Hinzugefügt von {{ item.createdByDisplayName ?? item.createdBy }} ·
 								<NcDateTime
 									:timestamp="new Date(item.createdAt)"
 									:relative-time="false"
 									:format="instantFormat" />
-							</template>
-						</span>
+							</span>
+						</div>
 						<button
 							v-if="isChair && !agendaReadOnly && !isApproved"
 							type="button"
@@ -1479,13 +1479,21 @@ watch(() => route.params.id, async () => {
 	color: var(--color-text-maxcontrast);
 }
 
+.agenda-title-block {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
 .agenda-title {
-	flex: 0 1 auto;
 	min-width: 0;
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	font-size: 14px;
+	font-weight: bold;
 }
 
 .agenda-edit-input {
@@ -1504,10 +1512,9 @@ watch(() => route.params.id, async () => {
 }
 
 .meta {
-	flex-shrink: 0;
-	margin-right: auto;
 	white-space: nowrap;
 	color: var(--color-text-maxcontrast);
+	font-size: 13px;
 }
 
 .icon-btn {

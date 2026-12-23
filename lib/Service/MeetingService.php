@@ -17,6 +17,7 @@ use OCA\Sitzungen\Db\TodoAssigneeMapper;
 use OCA\Sitzungen\Db\TodoMapper;
 use OCA\Sitzungen\Db\TypeItemMapper;
 use OCA\Sitzungen\Db\ParticipantMapper;
+use OCA\Sitzungen\Db\ProtocolEntry;
 use OCA\Sitzungen\Db\ProtocolEntryMapper;
 use OCA\Sitzungen\Exception\ConflictException;
 use OCA\Sitzungen\Exception\ForbiddenException;
@@ -49,6 +50,7 @@ class MeetingService {
 		private ImageService $imageService,
 		private IMailer $mailer,
 		private IURLGenerator $urlGenerator,
+		private RichTextSanitizer $richTextSanitizer,
 	) {
 	}
 
@@ -308,13 +310,43 @@ class MeetingService {
 	 * @throws \OCP\DB\Exception
 	 */
 	public function finalizeAgenda(int $id): Meeting {
-		$this->roleService->requireChair();
+		$userId = $this->roleService->requireChair();
 
 		$meeting = $this->meetingMapper->findById($id);
 		$this->requireNotApproved($meeting);
 		$meeting->setAgendaFinalized(true);
 		$meeting->setUpdatedAt(new \DateTime('now'));
-		return $this->meetingMapper->update($meeting);
+		$meeting = $this->meetingMapper->update($meeting);
+
+		$this->copyDetailsToProtocol($meeting, $userId);
+
+		return $meeting;
+	}
+
+	/**
+	 * Copies the rich text details of each agenda item into a new protocol
+	 * entry, so the protocol of a TOP starts with its prepared details text
+	 * once the Tagesordnung is approved. Items without details and items
+	 * that already have a protocol entry are skipped.
+	 */
+	private function copyDetailsToProtocol(Meeting $meeting, string $userId): void {
+		$now = new \DateTime('now');
+		foreach ($this->agendaItemMapper->findByMeetingId($meeting->getId()) as $item) {
+			$details = $item->getDetails();
+			if ($details === null || trim($details) === '') {
+				continue;
+			}
+			if ($this->protocolEntryMapper->findByAgendaItemId($item->getId()) !== []) {
+				continue;
+			}
+			$entry = new ProtocolEntry();
+			$entry->setAgendaItemId($item->getId());
+			$entry->setAuthor($userId);
+			$entry->setContent($this->richTextSanitizer->sanitize($details));
+			$entry->setCreatedAt($now);
+			$entry->setUpdatedAt($now);
+			$this->protocolEntryMapper->insert($entry);
+		}
 	}
 
 	/**
