@@ -14,6 +14,8 @@ use OCA\Sitzungen\Db\Participant;
 use OCA\Sitzungen\Db\ParticipantMapper;
 use OCA\Sitzungen\Db\ProtocolEntry;
 use OCA\Sitzungen\Db\ProtocolEntryMapper;
+use OCA\Sitzungen\Db\Resolution;
+use OCA\Sitzungen\Db\ResolutionMapper;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\Defaults;
 use OCP\Files\File;
@@ -31,9 +33,17 @@ class ProtocolPdfService {
 	public const FOLDER_NAME = 'Protokolle';
 	public const CONFIG_PDF_FOLDER = 'sitzungen_pdf_folder';
 
+	/** German labels of the resolution result keys */
+	private const RESULT_LABELS = [
+		Resolution::RESULT_UNANIMOUS => 'Einstimmig angenommen',
+		Resolution::RESULT_ADOPTED => 'Angenommen',
+		Resolution::RESULT_REJECTED => 'Abgelehnt',
+	];
+
 	public function __construct(
 		private AgendaItemMapper $agendaItemMapper,
 		private ProtocolEntryMapper $protocolEntryMapper,
+		private ResolutionMapper $resolutionMapper,
 		private ParticipantMapper $participantMapper,
 		private IRootFolder $rootFolder,
 		private IAppConfig $appConfig,
@@ -74,6 +84,7 @@ class ProtocolPdfService {
 			$itemsData[] = [
 				'item' => $item,
 				'entries' => $this->protocolEntryMapper->findByAgendaItemId($item->getId()),
+				'resolution' => $this->resolutionMapper->findByAgendaItemId($item->getId()),
 			];
 		}
 		$participants = $this->participantMapper->findByMeetingId($meeting->getId());
@@ -100,7 +111,7 @@ class ProtocolPdfService {
 	}
 
 	/**
-	 * @param array<int, array{item: AgendaItem, entries: ProtocolEntry[]}> $itemsData
+	 * @param array<int, array{item: AgendaItem, entries: ProtocolEntry[], resolution: ?Resolution}> $itemsData
 	 * @param Participant[] $participants
 	 */
 	private function renderPdf(Meeting $meeting, array $itemsData, array $participants, \DateTimeZone $timeZone): string {
@@ -140,7 +151,7 @@ class ProtocolPdfService {
 	}
 
 	/**
-	 * @param array<int, array{item: AgendaItem, entries: ProtocolEntry[]}> $itemsData
+	 * @param array<int, array{item: AgendaItem, entries: ProtocolEntry[], resolution: ?Resolution}> $itemsData
 	 * @param Participant[] $participants
 	 */
 	private function buildHtml(Meeting $meeting, array $itemsData, array $participants, \DateTimeZone $timeZone): string {
@@ -193,6 +204,12 @@ class ProtocolPdfService {
 			. '.meta{color:#666;font-size:9pt;}'
 			. '.agenda-plain{list-style:none;margin:0;padding-left:0;}'
 			. '.entry{margin-bottom:10pt;page-break-inside:avoid;}'
+			// the Beschluss block of a TOP (mirrors the "Beschlussfassung"
+			// section of the detail view): accent bar in the primary color,
+			// bold title and result line
+			. '.resolution{margin:4pt 0 10pt;padding-left:8pt;border-left:2pt solid ' . $primary . ';page-break-inside:avoid;}'
+			. '.resolution p{margin:0 0 3pt;}'
+			. '.resolution-title{font-weight:bold;color:' . $primary . ';}'
 			// entry headings come from the editor toolbar, which maps
 			// H1 -> h2, H2 -> h3, H3 -> h4 (2pt smaller than h3).
 			// h2/h3 keep the dompdf defaults (1.5em/1.17em, bold);
@@ -265,6 +282,20 @@ class ProtocolPdfService {
 				// div (not p): the rich text content contains block-level
 				// tags itself, which would auto-close a surrounding <p>
 				$html .= '<div class="entry">' . $this->embedImages($content) . '</div>';
+			}
+			// the Beschluss of the TOP, below its protocol entries like in
+			// the detail view; only rendered when one exists
+			$resolution = $data['resolution'];
+			if ($resolution !== null) {
+				$resultLabel = self::RESULT_LABELS[$resolution->getResult() ?? ''] ?? '—';
+				$html .= '<div class="resolution">'
+					. '<p class="resolution-title">Beschluss: ' . $e($resolution->getTitle()) . '</p>';
+				$description = trim((string)$resolution->getDescription());
+				if ($description !== '') {
+					$html .= '<p>' . nl2br($e($description)) . '</p>';
+				}
+				$html .= '<p><strong>Ergebnis: ' . $e($resultLabel) . '</strong></p>'
+					. '</div>';
 			}
 		}
 
