@@ -172,6 +172,9 @@ class MeetingService {
 		$userId = $this->roleService->requireBoardMember();
 
 		$meeting = $this->meetingMapper->findById($id);
+		if ($meeting->getProtocolStatus() === Meeting::PROTOCOL_STATUS_APPROVED) {
+			$meeting = $this->ensureProtocolPdfReference($meeting, $userId);
+		}
 		$items = $this->agendaItemMapper->findByMeetingId($id);
 
 		$itemsData = [];
@@ -491,6 +494,10 @@ class MeetingService {
 
 		$pdf = $this->protocolPdfService->exportProtocol($meeting, $chairUserId);
 
+		$meeting->setProtocolPdfPath($pdf['path']);
+		$meeting->setProtocolPdfOwner($chairUserId);
+		$meeting = $this->meetingMapper->update($meeting);
+
 		$this->auditLogService->log(
 			$id,
 			$chairUserId,
@@ -535,6 +542,10 @@ class MeetingService {
 
 		$pdf = $this->protocolPdfService->exportProtocol($previous, $chairUserId);
 
+		$previous->setProtocolPdfPath($pdf['path']);
+		$previous->setProtocolPdfOwner($chairUserId);
+		$previous = $this->meetingMapper->update($previous);
+
 		$this->auditLogService->log(
 			$previous->getId(),
 			$chairUserId,
@@ -545,5 +556,45 @@ class MeetingService {
 		);
 
 		return ['meeting' => $previous, 'pdfPath' => $pdf['path'], 'pdfFileId' => $pdf['fileId']];
+	}
+
+	/**
+	 * Streams the stored protocol PDF of an approved meeting. Board members
+	 * only; the file is read from the approving user's files server-side,
+	 * so the PDF works for every board member, not just the approver.
+	 *
+	 * @return array{content: string, filename: string}
+	 * @throws ForbiddenException
+	 * @throws DoesNotExistException if the meeting or its PDF does not exist
+	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
+	 * @throws \OCP\DB\Exception
+	 */
+	public function getProtocolPdf(int $id): array {
+		$userId = $this->roleService->requireBoardMember();
+		$meeting = $this->meetingMapper->findById($id);
+		if ($meeting->getProtocolStatus() === Meeting::PROTOCOL_STATUS_APPROVED) {
+			$meeting = $this->ensureProtocolPdfReference($meeting, $userId);
+		}
+
+		return $this->protocolPdfService->readStoredProtocol($meeting);
+	}
+
+	/**
+	 * Remembers where the protocol PDF of a meeting is stored. Meetings
+	 * approved before the reference was persisted are located once in the
+	 * given user's files (matching the naming scheme of the PDF export).
+	 */
+	private function ensureProtocolPdfReference(Meeting $meeting, string $userId): Meeting {
+		if ($meeting->getProtocolPdfPath() !== null && $meeting->getProtocolPdfOwner() !== null) {
+			return $meeting;
+		}
+		$found = $this->protocolPdfService->findStoredProtocol($meeting, $userId);
+		if ($found === null) {
+			return $meeting;
+		}
+		$meeting->setProtocolPdfPath($found['path']);
+		$meeting->setProtocolPdfOwner($userId);
+
+		return $this->meetingMapper->update($meeting);
 	}
 }

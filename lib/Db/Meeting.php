@@ -41,6 +41,10 @@ use OCP\AppFramework\Db\Entity;
  * @method void setCreatedAt(\DateTime $createdAt)
  * @method \DateTime getUpdatedAt()
  * @method void setUpdatedAt(\DateTime $updatedAt)
+ * @method ?string getProtocolPdfPath()
+ * @method void setProtocolPdfPath(?string $protocolPdfPath)
+ * @method ?string getProtocolPdfOwner()
+ * @method void setProtocolPdfOwner(?string $protocolPdfOwner)
  */
 class Meeting extends Entity implements \JsonSerializable {
 	public const STATUS_PLANNED = 'planned';
@@ -108,6 +112,12 @@ class Meeting extends Entity implements \JsonSerializable {
 	/** @var ?\DateTime */
 	protected $updatedAt = null;
 
+	/** @var ?string */
+	protected $protocolPdfPath = null;
+
+	/** @var ?string */
+	protected $protocolPdfOwner = null;
+
 	public function __construct() {
 		$this->addType('title', 'string');
 		$this->addType('startDate', 'datetime');
@@ -126,6 +136,8 @@ class Meeting extends Entity implements \JsonSerializable {
 		$this->addType('createdBy', 'string');
 		$this->addType('createdAt', 'datetime');
 		$this->addType('updatedAt', 'datetime');
+		$this->addType('protocolPdfPath', 'string');
+		$this->addType('protocolPdfOwner', 'string');
 	}
 
 	#[\Override]
@@ -149,6 +161,7 @@ class Meeting extends Entity implements \JsonSerializable {
 			'createdBy' => $this->getCreatedBy(),
 			'createdAt' => $this->getCreatedAt()?->format(\DateTime::ATOM),
 			'updatedAt' => $this->getUpdatedAt()?->format(\DateTime::ATOM),
+			'protocolPdfAvailable' => $this->getProtocolPdfPath() !== null,
 		];
 	}
 }

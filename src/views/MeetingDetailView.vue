@@ -304,8 +304,15 @@ const hasActions = computed(() => {
 	if (canDeleteMeeting.value) {
 		return true
 	}
+	if (isApproved.value && d.meeting.protocolPdfAvailable) {
+		return true
+	}
 	return isChair.value && !isApproved.value
 })
+
+// Direct link to the stored protocol PDF (streamed by the backend, so it
+// works for every board member, not only the approving user)
+const protocolPdfUrl = computed(() => generateUrl(`/apps/sitzungen/api/v1/meetings/${meetingId()}/pdf`))
 
 // Path of the PDF created by the last approval, shown as confirmation
 // with a direct link to the file in the user's files
@@ -601,6 +608,13 @@ watch(() => route.params.id, async () => {
 						Sitzung genehmigen
 					</NcButton>
 					<NcButton
+						v-if="isApproved && details.meeting.protocolPdfAvailable"
+						variant="primary"
+						:href="protocolPdfUrl"
+						target="_blank">
+						PDF öffnen
+					</NcButton>
+					<NcButton
 						v-if="canDeleteMeeting"
 						variant="error"
 						:disabled="busy !== null"
@@ -637,6 +651,24 @@ watch(() => route.params.id, async () => {
 							:relative-time="false"
 							:format="dateTimeFormat" />
 					</dd>
+					<template v-if="details.meeting.status === 'ended' || isApproved">
+						<dt>Ende</dt>
+						<dd>
+							<NcDateTime
+								v-if="details.meeting.endedAt"
+								:timestamp="new Date(details.meeting.endedAt)"
+								:relative-time="false"
+								:format="instantFormat" />
+							<NcDateTime
+								v-else-if="details.meeting.endDate"
+								:timestamp="new Date(details.meeting.endDate)"
+								:relative-time="false"
+								:format="dateTimeFormat" />
+							<template v-else>
+								–
+							</template>
+						</dd>
+					</template>
 					<dt>Ort der Sitzung</dt>
 					<dd>
 						<input

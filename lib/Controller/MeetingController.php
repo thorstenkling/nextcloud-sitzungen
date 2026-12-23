@@ -12,6 +12,7 @@ use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
+use OCP\AppFramework\Http\DataDisplayResponse;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\IRequest;
 
@@ -323,6 +324,30 @@ class MeetingController extends ApiController {
 		} catch (ConflictException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_CONFLICT);
 		}
+	}
+
+	/**
+	 * Stream the stored protocol PDF of an approved meeting (board members
+	 * only). NoCSRFRequired so the action-button link opens it directly.
+	 *
+	 * @param int $id
+	 * @return DataDisplayResponse|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function protocolPdf(int $id): DataDisplayResponse|DataResponse {
+		try {
+			$pdf = $this->meetingService->getProtocolPdf($id);
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'PDF nicht gefunden'], Http::STATUS_NOT_FOUND);
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		}
+
+		$response = new DataDisplayResponse($pdf['content']);
+		$response->addHeader('Content-Type', 'application/pdf');
+		$response->addHeader('Content-Disposition', 'inline; filename="' . str_replace('"', '', $pdf['filename']) . '"');
+		return $response;
 	}
 
 	/**

@@ -22,6 +22,8 @@ export interface Meeting {
 	createdBy: string
 	createdAt: string
 	updatedAt: string
+	/** true when a protocol PDF was stored for this (approved) meeting */
+	protocolPdfAvailable: boolean
 }
 
 export interface ProtocolEntry {

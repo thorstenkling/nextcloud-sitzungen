@@ -32,6 +32,7 @@ return [
 		['name' => 'meeting#approveAgenda', 'url' => '/api/v1/meetings/{id}/approve-agenda', 'verb' => 'POST'],
 		['name' => 'meeting#approve', 'url' => '/api/v1/meetings/{id}/approve', 'verb' => 'POST'],
 		['name' => 'meeting#approvePreviousProtocol', 'url' => '/api/v1/meetings/{id}/approve-previous-protocol', 'verb' => 'POST'],
+		['name' => 'meeting#protocolPdf', 'url' => '/api/v1/meetings/{id}/pdf', 'verb' => 'GET', 'requirements' => ['id' => '\\d+']],
 		['name' => 'resolution#create', 'url' => '/api/v1/agenda-items/{id}/resolutions', 'verb' => 'POST'],
 		['name' => 'resolution#index', 'url' => '/api/v1/resolutions', 'verb' => 'GET'],
 		['name' => 'resolution#search', 'url' => '/api/v1/resolutions/search', 'verb' => 'GET'],

@@ -13,6 +13,7 @@ use OCA\Sitzungen\Db\Participant;
 use OCA\Sitzungen\Db\ParticipantMapper;
 use OCA\Sitzungen\Db\ProtocolEntry;
 use OCA\Sitzungen\Db\ProtocolEntryMapper;
+use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
@@ -216,6 +217,77 @@ class ProtocolPdfService {
 			'path' => '/' . implode('/', $segments) . '/' . $filename,
 			'fileId' => $file->getId(),
 		];
+	}
+
+	/**
+	 * Reads the stored protocol PDF of a meeting.
+	 *
+	 * @return array{content: string, filename: string}
+	 * @throws DoesNotExistException if no PDF reference is stored or the file is missing
+	 */
+	public function readStoredProtocol(Meeting $meeting): array {
+		$path = $meeting->getProtocolPdfPath();
+		$owner = $meeting->getProtocolPdfOwner();
+		if ($path === null || $owner === null) {
+			throw new DoesNotExistException('Kein PDF vorhanden');
+		}
+		try {
+			$file = $this->rootFolder->getUserFolder($owner)->get(ltrim($path, '/'));
+		} catch (NotFoundException) {
+			throw new DoesNotExistException('PDF-Datei nicht gefunden');
+		}
+		if (!$file instanceof File) {
+			throw new DoesNotExistException('PDF-Datei nicht gefunden');
+		}
+
+		return [
+			'content' => $file->getContent(),
+			'filename' => basename($path),
+		];
+	}
+
+	/**
+	 * Locates the stored protocol PDF of a meeting in the given user's files.
+	 * Used for meetings that were approved before the PDF reference was
+	 * persisted. Mirrors the naming scheme of store():
+	 * <folder>/<year>/<title>.pdf with incremental suffixes on collisions.
+	 *
+	 * @return array{path: string}|null the path relative to the user's files
+	 */
+	public function findStoredProtocol(Meeting $meeting, string $userId): ?array {
+		$segments = array_values(array_filter(
+			explode('/', $this->folderName()),
+			static fn (string $segment): bool => $segment !== '',
+		));
+		$segments[] = $meeting->getStartDate()->format('Y');
+
+		$folder = $this->rootFolder->getUserFolder($userId);
+		foreach ($segments as $segment) {
+			try {
+				$next = $folder->get($segment);
+			} catch (NotFoundException) {
+				return null;
+			}
+			if (!$next instanceof Folder) {
+				return null;
+			}
+			$folder = $next;
+		}
+
+		$base = $meeting->getTitle();
+		for ($counter = 1; $counter <= 20; $counter++) {
+			$filename = $counter === 1 ? $base . '.pdf' : $base . '-' . $counter . '.pdf';
+			try {
+				$file = $folder->get($filename);
+			} catch (NotFoundException) {
+				continue;
+			}
+			if ($file instanceof File) {
+				return ['path' => '/' . implode('/', $segments) . '/' . $filename];
+			}
+		}
+
+		return null;
 	}
 
 	/**
