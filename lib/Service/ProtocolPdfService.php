@@ -9,6 +9,7 @@ use OCA\Sitzungen\AppInfo\Application;
 use OCA\Sitzungen\Db\AgendaItem;
 use OCA\Sitzungen\Db\AgendaItemMapper;
 use OCA\Sitzungen\Db\Meeting;
+use OCA\Sitzungen\Db\MeetingTypeMapper;
 use OCA\Sitzungen\Db\Participant;
 use OCA\Sitzungen\Db\ParticipantMapper;
 use OCA\Sitzungen\Db\ProtocolEntry;
@@ -41,6 +42,7 @@ class ProtocolPdfService {
 		private IConfig $config,
 		private ImageService $imageService,
 		private Defaults $defaults,
+		private MeetingTypeMapper $meetingTypeMapper,
 	) {
 	}
 
@@ -55,6 +57,10 @@ class ProtocolPdfService {
 	 * times) are UTC instants and are rendered in the timezone of the
 	 * approving user; user-entered wall times (start, planned end) are
 	 * printed as entered.
+	 *
+	 * The caller must set the meeting's updatedAt to the approval moment
+	 * before calling this (both approve flows do); the page footer prints
+	 * it as the approval date.
 	 *
 	 * @return array{path: string, fileId: int} the stored file path (relative
 	 *         to the user's files) and the file id for direct linking
@@ -103,6 +109,33 @@ class ProtocolPdfService {
 		$dompdf->setPaper('A4', 'portrait');
 		$dompdf->render();
 
+		// Page number ("Seite n / m"), right-aligned on the footer line of
+		// every page. Drawn on the canvas instead of in the HTML footer
+		// because dompdf does not resolve CSS counter(page); page_script
+		// runs once per page with the actual number and count, so the text
+		// width can be measured per page and the right edge stays flush
+		// with the content area (A4 width minus the 50pt right @page
+		// margin).
+		//
+		// Vertical calibration against the fixed HTML footer (see
+		// buildHtml: @page bottom margin 60pt, footer bottom:-40pt, 11pt
+		// text): the footer div's bottom edge sits 20pt above the paper
+		// bottom and the baseline of its single 11pt line lies ~2.7pt
+		// above that edge. CPDF::text() expects the BOTTOM of the text box
+		// (baseline = y + font box height, 0.925em for Helvetica), so the
+		// font box height is subtracted as well.
+		$canvas = $dompdf->getCanvas();
+		$fontMetrics = $dompdf->getFontMetrics();
+		$font = $fontMetrics->getFont('Helvetica', 'normal');
+		$size = 11.0;
+		$rightEdge = 595.28 - 50.0;
+		$textBottomY = 841.89 - 20.0 - 2.7 - 0.925 * $size;
+		$canvas->page_script(static function (int $pageNumber, int $pageCount, $pageCanvas, $fm) use ($font, $size, $rightEdge, $textBottomY): void {
+			$text = 'Seite ' . $pageNumber . ' / ' . $pageCount;
+			$width = $fm->getTextWidth($text, $font, $size);
+			$pageCanvas->text($rightEdge - $width, $textBottomY, $text, $font, $size, [0.133, 0.133, 0.133]);
+		});
+
 		return $dompdf->output();
 	}
 
@@ -123,11 +156,23 @@ class ProtocolPdfService {
 			$utc = new \DateTime($date->format('Y-m-d H:i:s'), new \DateTimeZone('UTC'));
 			return $utc->setTimezone($timeZone)->format('d.m.Y H:i');
 		};
+		// date-only variant of formatInstant for the page footer
+		$formatInstantDate = static function (?\DateTime $date) use ($timeZone): string {
+			if ($date === null) {
+				return '—';
+			}
+			$utc = new \DateTime($date->format('Y-m-d H:i:s'), new \DateTimeZone('UTC'));
+			return $utc->setTimezone($timeZone)->format('d.m.Y');
+		};
 		$displayName = fn (string $userId): string => $this->userManager->get($userId)?->getDisplayName() ?? $userId;
 
 		// design follows the Nextcloud "Design" admin settings (theming):
 		// primary color for all headings, instance name and logo in the
-		// page header that dompdf repeats on every page (position: fixed)
+		// page header that dompdf repeats on every page (position: fixed).
+		// The heading styles are scoped to the .doc class so that headings
+		// inside protocol entry content (user-formatted h1-h3, which the
+		// sanitizer strips of all attributes) keep their entered format:
+		// bold and sized, but in normal text color without the border.
 		$primary = $this->primaryColor();
 
 		$html = '<!DOCTYPE html><html><head><meta charset="utf-8">'
@@ -140,10 +185,13 @@ class ProtocolPdfService {
 			. '#page-header td{vertical-align:middle;padding:0;border:none;}'
 			. '#page-header .header-name{font-size:13pt;font-weight:bold;color:' . $primary . ';}'
 			. '#page-header .header-logo{text-align:right;}'
-			. 'h1{font-size:18pt;color:' . $primary . ';}'
-			. 'h2{font-size:13pt;margin-top:20pt;border-bottom:1px solid ' . $primary . ';padding-bottom:4pt;color:' . $primary . ';page-break-after:avoid;}'
-			. 'h3{font-size:11pt;margin-bottom:4pt;color:' . $primary . ';page-break-after:avoid;}'
+			. '#page-footer{position:fixed;bottom:-40pt;left:0;right:0;font-size:11pt;color:#222;text-align:left;'
+			. 'border-top:1.5pt solid ' . $primary . ';padding-top:6pt;}'
+			. 'h1.doc{font-size:18pt;color:' . $primary . ';}'
+			. 'h2.doc{font-size:13pt;margin-top:20pt;border-bottom:1px solid ' . $primary . ';padding-bottom:4pt;color:' . $primary . ';page-break-after:avoid;}'
+			. 'h3.doc{font-size:11pt;margin-bottom:4pt;color:' . $primary . ';page-break-after:avoid;}'
 			. '.meta{color:#666;font-size:9pt;}'
+			. '.agenda-plain{list-style:none;margin:0;padding-left:0;}'
 			. '.entry{margin-bottom:10pt;page-break-inside:avoid;}'
 			. '.image-note{color:#666;font-size:9pt;font-style:italic;}'
 			. '</style></head><body>';
@@ -153,7 +201,26 @@ class ProtocolPdfService {
 			. '<td class="header-logo">' . $this->logoTag() . '</td>'
 			. '</tr></table></div>';
 
-		$html .= '<h1>Protokoll: ' . $e($meeting->getTitle()) . '</h1>';
+		// page footer, repeated on every page like the header: protocol of
+		// the meeting TYPE, the start date (user-entered wall time, printed
+		// as entered) and the approval date. The approval date is the
+		// meeting's updatedAt, which both approve flows set to the approval
+		// moment immediately before rendering (the meeting is read-only
+		// afterwards); as a server-recorded instant it is shown in the
+		// approving user's timezone.
+		$typeName = 'Sitzung';
+		if ($meeting->getTypeId() !== null) {
+			try {
+				$typeName = $this->meetingTypeMapper->findById($meeting->getTypeId())->getName();
+			} catch (DoesNotExistException) {
+				// unknown type: keep the generic fallback
+			}
+		}
+		$html .= '<div id="page-footer">Protokoll der ' . $e($typeName)
+			. ' vom ' . $e($meeting->getStartDate()?->format('d.m.Y') ?? '—')
+			. ' - genehmigt am ' . $e($formatInstantDate($meeting->getUpdatedAt())) . '</div>';
+
+		$html .= '<h1 class="doc">Protokoll: ' . $e($meeting->getTitle()) . '</h1>';
 		// the actual end (a UTC instant) wins; a planned end_date is a
 		// user-entered wall time and is printed as entered
 		$end = $meeting->getEndedAt() !== null
@@ -162,33 +229,34 @@ class ProtocolPdfService {
 		$html .= '<p class="meta">Beginn: ' . $e($formatDate($meeting->getStartDate()))
 			. ' &nbsp;|&nbsp; Ende: ' . $e($end) . '</p>';
 
-		$html .= '<h2>Teilnehmer</h2><ul>';
+		$html .= '<h2 class="doc">Teilnehmer</h2><ul>';
 		foreach ($participants as $participant) {
 			$html .= '<li>' . $e($displayName($participant->getUserId()))
 				. ' <span class="meta">(' . $e($formatInstant($participant->getParticipantTimestamp())) . ')</span></li>';
 		}
 		$html .= '</ul>';
 
-		// the complete agenda, without protocol entries
-		$html .= '<h2>Tagesordnung</h2><ul>';
+		// the complete agenda, without protocol entries: plain numbered
+		// lines (no bullets, no "TOP" prefix); the numbers are rendered
+		// explicitly from the item position so they match the TOP headers
+		// of the protocol section even when positions have gaps
+		$html .= '<h2 class="doc">Tagesordnung</h2><ul class="agenda-plain">';
 		foreach ($itemsData as $data) {
 			$item = $data['item'];
-			$html .= '<li>TOP ' . $e((string)($item->getPosition() + 1)) . ': ' . $e($item->getTitle()) . '</li>';
+			$html .= '<li>' . $e((string)($item->getPosition() + 1)) . '. ' . $e($item->getTitle()) . '</li>';
 		}
 		$html .= '</ul>';
 
 		// the detailed protocol, one section per agenda item
-		$html .= '<h2>Sitzungsprotokoll</h2>';
+		$html .= '<h2 class="doc">Sitzungsprotokoll</h2>';
 		foreach ($itemsData as $data) {
 			$item = $data['item'];
-			$html .= '<h3>TOP ' . $e((string)($item->getPosition() + 1)) . ': ' . $e($item->getTitle()) . '</h3>';
+			$html .= '<h3 class="doc">TOP ' . $e((string)($item->getPosition() + 1)) . ': ' . $e($item->getTitle()) . '</h3>';
 			foreach ($data['entries'] as $entry) {
 				$content = nl2br($this->richTextSanitizer->sanitize((string)$entry->getContent()));
 				// div (not p): the rich text content contains block-level
 				// tags itself, which would auto-close a surrounding <p>
-				$html .= '<div class="entry"><strong>' . $e($displayName($entry->getAuthor())) . '</strong>'
-					. ' <span class="meta">(' . $e($formatInstant($entry->getCreatedAt())) . ')</span><br>'
-					. $this->embedImages($content) . '</div>';
+				$html .= '<div class="entry">' . $this->embedImages($content) . '</div>';
 			}
 		}
 
