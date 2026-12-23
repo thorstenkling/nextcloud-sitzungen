@@ -19,6 +19,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setAgendaFinalized(bool $agendaFinalized)
  * @method ?\DateTime getAgendaSentAt()
  * @method void setAgendaSentAt(?\DateTime $agendaSentAt)
+ * @method ?\DateTime getAgendaChangedAt()
+ * @method void setAgendaChangedAt(?\DateTime $agendaChangedAt)
  * @method bool getAgendaApproved()
  * @method void setAgendaApproved(bool $agendaApproved)
  * @method string getProtocolStatus()
@@ -79,6 +81,9 @@ class Meeting extends Entity implements \JsonSerializable {
 	/** @var ?\DateTime */
 	protected $agendaSentAt = null;
 
+	/** @var ?\DateTime */
+	protected $agendaChangedAt = null;
+
 	/** @var ?bool */
 	protected $agendaApproved = null;
 
@@ -125,6 +130,7 @@ class Meeting extends Entity implements \JsonSerializable {
 		$this->addType('status', 'string');
 		$this->addType('agendaFinalized', 'bool');
 		$this->addType('agendaSentAt', 'datetime');
+		$this->addType('agendaChangedAt', 'datetime');
 		$this->addType('agendaApproved', 'bool');
 		$this->addType('protocolStatus', 'string');
 		$this->addType('minuteTaker', 'string');
@@ -150,6 +156,11 @@ class Meeting extends Entity implements \JsonSerializable {
 			'status' => $this->getStatus(),
 			'agendaFinalized' => $this->getAgendaFinalized(),
 			'agendaSentAt' => $this->getAgendaSentAt()?->format(\DateTime::ATOM),
+			// true when the TOP list was modified after the agenda was sent;
+			// re-enables the "Tagesordnung verschicken" button
+			'agendaChangedSinceSent' => $this->getAgendaSentAt() !== null
+				&& $this->getAgendaChangedAt() !== null
+				&& $this->getAgendaChangedAt() > $this->getAgendaSentAt(),
 			'agendaApproved' => $this->getAgendaApproved(),
 			'protocolStatus' => $this->getProtocolStatus(),
 			'minuteTaker' => $this->getMinuteTaker(),

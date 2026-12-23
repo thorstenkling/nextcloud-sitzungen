@@ -11,6 +11,8 @@ export interface Meeting {
 	status: 'planned' | 'active' | 'ended'
 	agendaFinalized: boolean
 	agendaSentAt: string | null
+	/** true when the TOP list changed after the agenda was sent */
+	agendaChangedSinceSent: boolean
 	agendaApproved: boolean
 	protocolStatus: 'draft' | 'pending_approval' | 'approved'
 	minuteTaker: string | null

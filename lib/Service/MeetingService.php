@@ -21,7 +21,9 @@ use OCA\Sitzungen\Db\ProtocolEntryMapper;
 use OCA\Sitzungen\Exception\ConflictException;
 use OCA\Sitzungen\Exception\ForbiddenException;
 use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\IURLGenerator;
 use OCP\IUserManager;
+use OCP\Mail\IMailer;
 use OCP\Notification\IManager;
 
 /**
@@ -45,6 +47,8 @@ class MeetingService {
 		private TodoAssigneeMapper $todoAssigneeMapper,
 		private AuditLogMapper $auditLogMapper,
 		private ImageService $imageService,
+		private IMailer $mailer,
+		private IURLGenerator $urlGenerator,
 	) {
 	}
 
@@ -243,9 +247,53 @@ class MeetingService {
 			} catch (\Exception) {
 				// a single failing recipient must not block the others
 			}
+			try {
+				$this->sendAgendaEmail($memberId, $meeting);
+			} catch (\Exception) {
+				// a single failing recipient must not block the others
+			}
 		}
 
 		return $meeting;
+	}
+
+	/**
+	 * Sends the agenda as plain-text e-mail to a board member.
+	 * Users without an e-mail address are skipped silently.
+	 */
+	private function sendAgendaEmail(string $userId, Meeting $meeting): void {
+		$user = $this->userManager->get($userId);
+		if ($user === null) {
+			return;
+		}
+		$email = $user->getEMailAddress();
+		if ($email === null || $email === '') {
+			return;
+		}
+
+		$lines = [
+			'Hallo ' . $user->getDisplayName() . ',',
+			'',
+			'die Tagesordnung der Sitzung „' . $meeting->getTitle() . '“ wurde versendet.',
+			'',
+			'Beginn: ' . $meeting->getStartDate()->format('d.m.Y H:i') . ' Uhr',
+		];
+		$location = $meeting->getLocation();
+		if ($location !== null && $location !== '') {
+			$lines[] = 'Ort: ' . $location;
+		}
+		$lines[] = '';
+		$lines[] = 'Sitzung öffnen: ' . $this->urlGenerator->getAbsoluteURL(
+			'index.php/apps/sitzungen/#/meetings/' . $meeting->getId()
+		);
+		$lines[] = '';
+		$lines[] = '— Diese E-Mail wurde automatisch vom Nextcloud-Modul „Sitzungen“ versendet.';
+
+		$message = $this->mailer->createMessage();
+		$message->setTo([$email => $user->getDisplayName()]);
+		$message->setSubject('Tagesordnung der Sitzung „' . $meeting->getTitle() . '“');
+		$message->setPlainBody(implode("\n", $lines));
+		$this->mailer->send($message);
 	}
 
 	/**

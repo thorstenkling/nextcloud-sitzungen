@@ -37,6 +37,16 @@ class AgendaItemService {
 	}
 
 	/**
+	 * Records that the TOP list was modified. Compared against
+	 * agenda_sent_at this re-enables "Tagesordnung verschicken" when the
+	 * agenda is changed after it was sent.
+	 */
+	private function touchAgendaChanged(Meeting $meeting): void {
+		$meeting->setAgendaChangedAt(new \DateTime('now'));
+		$this->meetingMapper->update($meeting);
+	}
+
+	/**
 	 * @throws ForbiddenException
 	 * @throws \OCP\AppFramework\Db\DoesNotExistException if the meeting does not exist
 	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
@@ -62,7 +72,10 @@ class AgendaItemService {
 		$item->setCreatedAt($now);
 		$item->setUpdatedAt($now);
 
-		return $this->agendaItemMapper->insert($item);
+		$item = $this->agendaItemMapper->insert($item);
+		$this->touchAgendaChanged($meeting);
+
+		return $item;
 	}
 
 	/**
@@ -82,7 +95,8 @@ class AgendaItemService {
 		}
 
 		$item = $this->agendaItemMapper->findById($id);
-		$this->requireEditableAgenda($this->meetingMapper->findById($item->getMeetingId()));
+		$meeting = $this->meetingMapper->findById($item->getMeetingId());
+		$this->requireEditableAgenda($meeting);
 		$isChair = $this->roleService->isChair();
 
 		if ($position !== null && !$isChair) {
@@ -100,7 +114,10 @@ class AgendaItemService {
 		}
 		$item->setUpdatedAt(new \DateTime('now'));
 
-		return $this->agendaItemMapper->update($item);
+		$item = $this->agendaItemMapper->update($item);
+		$this->touchAgendaChanged($meeting);
+
+		return $item;
 	}
 
 	/**
@@ -119,13 +136,17 @@ class AgendaItemService {
 		}
 
 		$item = $this->agendaItemMapper->findById($id);
-		$this->requireEditableAgenda($this->meetingMapper->findById($item->getMeetingId()));
+		$meeting = $this->meetingMapper->findById($item->getMeetingId());
+		$this->requireEditableAgenda($meeting);
 
 		if (!$this->roleService->isChair() && $item->getCreatedBy() !== $userId) {
 			throw new ForbiddenException('Nur der Ersteller des Punktes oder die Sitzungsleitung kann diesen Punkt löschen');
 		}
 
-		return $this->agendaItemMapper->delete($item);
+		$deleted = $this->agendaItemMapper->delete($item);
+		$this->touchAgendaChanged($meeting);
+
+		return $deleted;
 	}
 
 	/**
@@ -172,6 +193,7 @@ class AgendaItemService {
 			$item->setUpdatedAt($now);
 			$this->agendaItemMapper->update($item);
 		}
+		$this->touchAgendaChanged($meeting);
 
 		return $this->agendaItemMapper->findByMeetingId($meetingId);
 	}
