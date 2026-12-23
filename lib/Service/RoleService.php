@@ -52,6 +52,21 @@ class RoleService {
 		return $this->userSession->getUser()?->getUID();
 	}
 
+	public function getCurrentUser(): ?IUser {
+		return $this->userSession->getUser();
+	}
+
+	/**
+	 * Nextcloud administrator (instance-wide super user).
+	 */
+	public function isAdmin(?IUser $user = null): bool {
+		$user ??= $this->userSession->getUser();
+		if ($user === null) {
+			return false;
+		}
+		return $this->groupManager->isAdmin($user->getUID());
+	}
+
 	/**
 	 * Timezone of the given user (their Nextcloud personal setting),
 	 * falling back to the server default. Used to render server-recorded
@@ -100,6 +115,20 @@ class RoleService {
 	public function requireChair(): string {
 		$userId = $this->getCurrentUserId();
 		if ($userId === null || !$this->isChair()) {
+			throw new ForbiddenException('Rolle der Sitzungsleitung erforderlich');
+		}
+		return $userId;
+	}
+
+	/**
+	 * Access to the meeting type configuration: members of the chair group
+	 * (Vorstandsvorsitzende) and Nextcloud administrators.
+	 *
+	 * @throws ForbiddenException if the current user is neither
+	 */
+	public function requireChairOrAdmin(): string {
+		$userId = $this->getCurrentUserId();
+		if ($userId === null || (!$this->isChair() && !$this->isAdmin())) {
 			throw new ForbiddenException('Rolle der Sitzungsleitung erforderlich');
 		}
 		return $userId;

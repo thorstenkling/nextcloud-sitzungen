@@ -19,6 +19,7 @@ return [
 		['name' => 'meeting#setLocation', 'url' => '/api/v1/meetings/{id}/location', 'verb' => 'PUT'],
 		['name' => 'meeting#setChair', 'url' => '/api/v1/meetings/{id}/chair', 'verb' => 'PUT'],
 		['name' => 'agenda_item#reorder', 'url' => '/api/v1/meetings/{id}/agenda-items/order', 'verb' => 'PUT'],
+		['name' => 'user#me', 'url' => '/api/v1/users/me', 'verb' => 'GET'],
 		['name' => 'user#chairGroup', 'url' => '/api/v1/users/chair-group', 'verb' => 'GET'],
 		['name' => 'user#memberGroup', 'url' => '/api/v1/users/member-group', 'verb' => 'GET'],
 		['name' => 'protocol_entry#create', 'url' => '/api/v1/agenda-items/{id}/protocol-entries', 'verb' => 'POST'],

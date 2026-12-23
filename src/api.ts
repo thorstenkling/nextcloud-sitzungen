@@ -206,6 +206,19 @@ export async function fetchChairGroupUsers(): Promise<ChairGroupUser[]> {
 	return data
 }
 
+export interface CurrentUser {
+	userId: string | null
+	displayName: string | null
+	isChair: boolean
+	isBoardMember: boolean
+	isAdmin: boolean
+}
+
+export async function fetchCurrentUser(): Promise<CurrentUser> {
+	const { data } = await axios.get(apiUrl('/users/me'))
+	return data
+}
+
 export async function fetchMemberGroupUsers(): Promise<MemberGroupUser[]> {
 	const { data } = await axios.get(apiUrl('/users/member-group'))
 	return data

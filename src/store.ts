@@ -1,6 +1,6 @@
 import { ref } from 'vue'
-import { errorMessage, fetchMeetings } from './api'
-import type { Meeting } from './api'
+import { errorMessage, fetchCurrentUser, fetchMeetings } from './api'
+import type { CurrentUser, Meeting } from './api'
 
 export type MeetingFilter = 'planned' | 'ended' | 'approved'
 
@@ -9,6 +9,24 @@ export type MeetingFilter = 'planned' | 'ended' | 'approved'
 export const meetings = ref<Meeting[]>([])
 export const meetingsLoading = ref(false)
 export const meetingsError = ref<string | null>(null)
+
+// Roles of the current user; the sidebar uses them to show the
+// "Einstellungen" entry only to chair group members and admins.
+export const currentUser = ref<CurrentUser | null>(null)
+
+export async function loadCurrentUser(): Promise<void> {
+	try {
+		currentUser.value = await fetchCurrentUser()
+	} catch {
+		currentUser.value = null
+	}
+}
+
+/** May the current user maintain the meeting type configuration? */
+export function canManageTypes(): boolean {
+	const u = currentUser.value
+	return u !== null && (u.isChair || u.isAdmin)
+}
 
 export async function loadMeetings(): Promise<void> {
 	meetingsLoading.value = true

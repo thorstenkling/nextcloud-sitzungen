@@ -15,11 +15,14 @@ use OCP\IAppConfig;
 use OCP\IGroupManager;
 
 /**
- * Admin configuration of the app: board groups, PDF folder and meeting
+ * Configuration of the app: board groups, PDF folder and meeting
  * types with their default agenda items and default location.
  *
- * Permission checks happen in the controllers (admin-only routes); the
- * board-facing type list is gated via RoleService.
+ * Permission checks happen in the controllers: the scalar settings
+ * (groups, PDF folder) are admin-only, the meeting type configuration
+ * is additionally available to chair group members (in-app
+ * "Einstellungen" page); the board-facing type list is gated via
+ * RoleService.
  */
 class SettingsService {
 	public function __construct(
@@ -94,7 +97,8 @@ class SettingsService {
 	}
 
 	/**
-	 * Types with their default items, for the admin settings page.
+	 * Types with their default items, for the settings pages
+	 * (admin settings and the in-app "Einstellungen" page).
 	 *
 	 * @return array<int, array<string, mixed>>
 	 * @throws \OCP\DB\Exception

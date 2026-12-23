@@ -12,7 +12,7 @@ import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import { createMeeting, errorMessage, fetchMeetingTypes, toApiDateTime } from './api'
 import type { MeetingType } from './api'
-import { filterMeetings, loadMeetings, meetings, meetingsError } from './store'
+import { canManageTypes, filterMeetings, loadCurrentUser, loadMeetings, meetings, meetingsError } from './store'
 
 const router = useRouter()
 
@@ -94,7 +94,10 @@ async function submitCreate() {
 	}
 }
 
-onMounted(loadMeetings)
+onMounted(() => {
+	loadMeetings()
+	loadCurrentUser()
+})
 </script>
 
 <template>
@@ -145,6 +148,15 @@ onMounted(loadMeetings)
 						:to="{ name: 'meeting', params: { id: meeting.id } }" />
 				</NcAppNavigationItem>
 			</template>
+			<!-- bottom entry: meeting type configuration for chair group
+				members (Vorstandsvorsitzende) and admins -->
+			<template #footer>
+				<NcAppNavigationItem
+					v-if="canManageTypes()"
+					name="Einstellungen"
+					icon="icon-settings"
+					:to="{ name: 'settings' }" />
+			</template>
 		</NcAppNavigation>
 		<NcAppContent>
 			<RouterView />
@@ -172,7 +184,7 @@ onMounted(loadMeetings)
 					</select>
 				</label>
 				<p v-if="typesLoaded && !meetingTypes.length" class="type-hint">
-					Es sind noch keine Sitzungstypen angelegt. Bitte legen Sie zuerst einen Typ unter Administration → Sitzungen an.
+					Es sind noch keine Sitzungstypen angelegt. Bitte legen Sie zuerst einen Typ in den Einstellungen an.
 				</p>
 				<label class="datetime-label">
 					Datum

@@ -23,6 +23,26 @@ class UserController extends ApiController {
 	}
 
 	/**
+	 * Roles of the current user, so the frontend can show/hide UI
+	 * (e.g. the "Einstellungen" navigation entry for chair group
+	 * members and admins). Any logged-in user may read their own roles.
+	 *
+	 * @return DataResponse<Http::STATUS_OK, array<string, mixed>, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function me(): DataResponse {
+		$user = $this->roleService->getCurrentUser();
+		return new DataResponse([
+			'userId' => $user?->getUID(),
+			'displayName' => $user?->getDisplayName(),
+			'isChair' => $this->roleService->isChair(),
+			'isBoardMember' => $this->roleService->isBoardMember(),
+			'isAdmin' => $this->roleService->isAdmin(),
+		]);
+	}
+
+	/**
 	 * List the members of the configured chair group (Vorstandsvorsitzende)
 	 * with display names, for dropdowns (meeting chair / minute-taker).
 	 * Any board member may read this list.
