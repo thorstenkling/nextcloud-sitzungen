@@ -147,6 +147,10 @@ onMounted(() => {
 						:name="meeting.title"
 						:to="{ name: 'meeting', params: { id: meeting.id } }" />
 				</NcAppNavigationItem>
+				<NcAppNavigationItem
+					name="Beschlüsse"
+					icon="icon-file-text"
+					:to="{ name: 'resolutions' }" />
 			</template>
 			<!-- bottom entry: meeting type configuration for chair group
 				members (Vorstandsvorsitzende) and admins -->

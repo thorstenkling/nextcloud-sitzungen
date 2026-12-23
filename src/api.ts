@@ -35,20 +35,6 @@ export interface ProtocolEntry {
 	updatedAt: string
 }
 
-export interface AgendaItem {
-	id: number
-	meetingId: number
-	title: string
-	position: number
-	createdBy: string
-	createdByDisplayName?: string
-	fromTypeDefault: boolean
-	createdAt: string
-	updatedAt: string
-	protocolEntries?: ProtocolEntry[]
-	resolution?: Resolution | null
-}
-
 export type ResolutionResult = 'unanimous' | 'adopted' | 'rejected'
 
 export interface Resolution {
@@ -61,6 +47,29 @@ export interface Resolution {
 	result: ResolutionResult | null
 	createdAt: string
 	updatedAt: string
+}
+
+/** Resolution as returned by the list/search endpoints (with meeting and TOP info) */
+export interface ResolutionListItem extends Resolution {
+	meetingDate: string | null
+	meetingTitle: string
+	/** null when the agenda item was deleted (no cascade to resolutions) */
+	agendaItemTitle: string | null
+	agendaItemPosition: number | null
+}
+
+export interface AgendaItem {
+	id: number
+	meetingId: number
+	title: string
+	position: number
+	createdBy: string
+	createdByDisplayName?: string
+	fromTypeDefault: boolean
+	createdAt: string
+	updatedAt: string
+	protocolEntries?: ProtocolEntry[]
+	resolution?: Resolution | null
 }
 
 export interface Participant {
@@ -274,6 +283,16 @@ export async function updateResolution(id: number, title: string, description: s
 
 export async function deleteResolution(id: number): Promise<void> {
 	await axios.delete(apiUrl(`/resolutions/${id}`))
+}
+
+export async function fetchResolutions(): Promise<ResolutionListItem[]> {
+	const { data } = await axios.get(apiUrl('/resolutions'))
+	return data
+}
+
+export async function searchResolutions(query: string): Promise<ResolutionListItem[]> {
+	const { data } = await axios.get(apiUrl('/resolutions/search'), { params: { query } })
+	return data
 }
 
 export interface UploadedImage {

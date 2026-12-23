@@ -11,6 +11,7 @@ use OCA\Sitzungen\Db\MeetingMapper;
 use OCA\Sitzungen\Db\Resolution;
 use OCA\Sitzungen\Db\ResolutionMapper;
 use OCA\Sitzungen\Exception\ConflictException;
+use OCP\AppFramework\Db\DoesNotExistException;
 
 /**
  * Resolution (Beschluss) use cases. All permission checks happen here,
@@ -202,7 +203,7 @@ class ResolutionService {
 	}
 
 	/**
-	 * Lists all resolutions, each with meeting date.
+	 * Lists all resolutions, each with meeting and TOP info.
 	 *
 	 * @return array<int, array<string, mixed>>
 	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
@@ -217,7 +218,7 @@ class ResolutionService {
 	}
 
 	/**
-	 * Single resolution with meeting date.
+	 * Single resolution with meeting and TOP info.
 	 *
 	 * @return array<string, mixed>
 	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
@@ -256,6 +257,7 @@ class ResolutionService {
 	 */
 	private function assemble(array $resolutions): array {
 		$meetingCache = [];
+		$itemCache = [];
 		$result = [];
 		foreach ($resolutions as $resolution) {
 			$meetingId = $resolution->getMeetingId();
@@ -264,11 +266,26 @@ class ResolutionService {
 			}
 			/** @var Meeting $meeting */
 			$meeting = $meetingCache[$meetingId];
+
+			// the TOP of the resolution; null when the agenda item was
+			// deleted (item deletion does not cascade to resolutions)
+			$agendaItemId = $resolution->getAgendaItemId();
+			if (!array_key_exists($agendaItemId, $itemCache)) {
+				try {
+					$itemCache[$agendaItemId] = $this->agendaItemMapper->findById($agendaItemId);
+				} catch (DoesNotExistException) {
+					$itemCache[$agendaItemId] = null;
+				}
+			}
+			$item = $itemCache[$agendaItemId];
+
 			$result[] = array_merge(
 				$resolution->jsonSerialize(),
 				[
 					'meetingDate' => $meeting->getStartDate()?->format(\DateTime::ATOM),
 					'meetingTitle' => $meeting->getTitle(),
+					'agendaItemTitle' => $item?->getTitle(),
+					'agendaItemPosition' => $item?->getPosition(),
 				],
 			);
 		}

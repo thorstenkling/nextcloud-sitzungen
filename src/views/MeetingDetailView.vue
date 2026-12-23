@@ -1142,8 +1142,7 @@ watch(() => route.params.id, async () => {
 									aria-label="Beschlussbeschreibung"
 									:disabled="isApproved"
 									@input="onResolutionInput(item)"
-									@blur="onResolutionBlur(item)">
-								</textarea>
+									@blur="onResolutionBlur(item)" />
 								<select
 									v-model="resolutionDraft(item).result"
 									class="resolution-select"
