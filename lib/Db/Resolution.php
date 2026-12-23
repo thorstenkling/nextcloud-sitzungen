@@ -17,6 +17,12 @@ use OCP\AppFramework\Db\Entity;
  * @method void setDescription(?string $description)
  * @method string getCreatedBy()
  * @method void setCreatedBy(string $createdBy)
+ * @method int getVotesYes()
+ * @method void setVotesYes(int $votesYes)
+ * @method int getVotesNo()
+ * @method void setVotesNo(int $votesNo)
+ * @method int getVotesAbstention()
+ * @method void setVotesAbstention(int $votesAbstention)
  * @method \DateTime getCreatedAt()
  * @method void setCreatedAt(\DateTime $createdAt)
  * @method \DateTime getUpdatedAt()
@@ -38,6 +44,15 @@ class Resolution extends Entity implements \JsonSerializable {
 	/** @var ?string */
 	protected $createdBy = null;
 
+	/** @var ?int */
+	protected $votesYes = null;
+
+	/** @var ?int */
+	protected $votesNo = null;
+
+	/** @var ?int */
+	protected $votesAbstention = null;
+
 	/** @var ?\DateTime */
 	protected $createdAt = null;
 
@@ -50,6 +65,9 @@ class Resolution extends Entity implements \JsonSerializable {
 		$this->addType('title', 'string');
 		$this->addType('description', 'string');
 		$this->addType('createdBy', 'string');
+		$this->addType('votesYes', 'int');
+		$this->addType('votesNo', 'int');
+		$this->addType('votesAbstention', 'int');
 		$this->addType('createdAt', 'datetime');
 		$this->addType('updatedAt', 'datetime');
 	}
@@ -63,6 +81,9 @@ class Resolution extends Entity implements \JsonSerializable {
 			'title' => $this->getTitle(),
 			'description' => $this->getDescription(),
 			'createdBy' => $this->getCreatedBy(),
+			'votesYes' => $this->getVotesYes(),
+			'votesNo' => $this->getVotesNo(),
+			'votesAbstention' => $this->getVotesAbstention(),
 			'createdAt' => $this->getCreatedAt()?->format(\DateTime::ATOM),
 			'updatedAt' => $this->getUpdatedAt()?->format(\DateTime::ATOM),
 		];

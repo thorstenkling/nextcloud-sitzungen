@@ -13,7 +13,6 @@ use OCA\Sitzungen\Db\Meeting;
 use OCA\Sitzungen\Db\MeetingMapper;
 use OCA\Sitzungen\Db\MeetingTypeMapper;
 use OCA\Sitzungen\Db\ResolutionMapper;
-use OCA\Sitzungen\Db\ResolutionVoteMapper;
 use OCA\Sitzungen\Db\TodoAssigneeMapper;
 use OCA\Sitzungen\Db\TodoMapper;
 use OCA\Sitzungen\Db\TypeItemMapper;
@@ -42,7 +41,6 @@ class MeetingService {
 		private MeetingTypeMapper $meetingTypeMapper,
 		private TypeItemMapper $typeItemMapper,
 		private ResolutionMapper $resolutionMapper,
-		private ResolutionVoteMapper $resolutionVoteMapper,
 		private TodoMapper $todoMapper,
 		private TodoAssigneeMapper $todoAssigneeMapper,
 		private AuditLogMapper $auditLogMapper,
@@ -145,7 +143,6 @@ class MeetingService {
 		// delete all related data, children first
 		$this->imageService->deleteForMeeting($id);
 		foreach ($this->resolutionMapper->findByMeetingId($id) as $resolution) {
-			$this->resolutionVoteMapper->deleteByResolutionId($resolution->getId());
 			$this->resolutionMapper->delete($resolution);
 		}
 		foreach ($this->agendaItemMapper->findByMeetingId($id) as $item) {

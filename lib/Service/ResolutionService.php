@@ -10,9 +10,6 @@ use OCA\Sitzungen\Db\Meeting;
 use OCA\Sitzungen\Db\MeetingMapper;
 use OCA\Sitzungen\Db\Resolution;
 use OCA\Sitzungen\Db\ResolutionMapper;
-use OCA\Sitzungen\Db\ResolutionVote;
-use OCA\Sitzungen\Db\ResolutionVoteMapper;
-use OCP\IUserManager;
 
 /**
  * Resolution (Beschluss) use cases. All permission checks happen here,
@@ -21,11 +18,9 @@ use OCP\IUserManager;
 class ResolutionService {
 	public function __construct(
 		private ResolutionMapper $resolutionMapper,
-		private ResolutionVoteMapper $voteMapper,
 		private AgendaItemMapper $agendaItemMapper,
 		private MeetingMapper $meetingMapper,
 		private RoleService $roleService,
-		private IUserManager $userManager,
 		private AuditLogService $auditLogService,
 	) {
 	}
@@ -49,6 +44,9 @@ class ResolutionService {
 		$resolution->setTitle($title);
 		$resolution->setDescription($description);
 		$resolution->setCreatedBy($userId);
+		$resolution->setVotesYes(0);
+		$resolution->setVotesNo(0);
+		$resolution->setVotesAbstention(0);
 		$resolution->setCreatedAt($now);
 		$resolution->setUpdatedAt($now);
 
@@ -67,58 +65,44 @@ class ResolutionService {
 	}
 
 	/**
-	 * Casts or updates a vote (upsert: one vote per user per resolution).
-	 * Any board member; the target user must also be a board member.
+	 * Replaces the vote counters of a resolution (yes/no/abstention).
+	 * Any board member. Individual voters are not tracked.
 	 *
 	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
-	 * @throws \InvalidArgumentException if the user does not exist or is no board member
+	 * @throws \InvalidArgumentException if a count is negative
 	 * @throws \OCP\AppFramework\Db\DoesNotExistException if the resolution does not exist
 	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
 	 * @throws \OCP\DB\Exception
 	 */
-	public function vote(int $resolutionId, string $userId, string $vote): ResolutionVote {
-		$actorUserId = $this->roleService->requireBoardMember();
+	public function setVotes(int $resolutionId, int $yes, int $no, int $abstention): Resolution {
+		$userId = $this->roleService->requireBoardMember();
 		// 404 if the resolution does not exist
 		$resolution = $this->resolutionMapper->findById($resolutionId);
 
-		$user = $this->userManager->get($userId);
-		if ($user === null) {
-			throw new \InvalidArgumentException('Unbekannter Benutzer: ' . $userId);
-		}
-		if (!$this->roleService->isBoardMember($user)) {
-			throw new \InvalidArgumentException('Benutzer ist kein Vorstandsmitglied: ' . $userId);
+		if ($yes < 0 || $no < 0 || $abstention < 0) {
+			throw new \InvalidArgumentException('Stimmen dürfen nicht negativ sein');
 		}
 
-		$now = new \DateTime('now');
-		$existing = $this->voteMapper->findByResolutionAndUser($resolutionId, $userId);
-		if ($existing !== null) {
-			$existing->setVote($vote);
-			$existing->setUpdatedAt($now);
-			$voteEntity = $this->voteMapper->update($existing);
-		} else {
-			$voteEntity = new ResolutionVote();
-			$voteEntity->setResolutionId($resolutionId);
-			$voteEntity->setUserId($userId);
-			$voteEntity->setVote($vote);
-			$voteEntity->setCreatedAt($now);
-			$voteEntity->setUpdatedAt($now);
-			$voteEntity = $this->voteMapper->insert($voteEntity);
-		}
+		$resolution->setVotesYes($yes);
+		$resolution->setVotesNo($no);
+		$resolution->setVotesAbstention($abstention);
+		$resolution->setUpdatedAt(new \DateTime('now'));
+		$resolution = $this->resolutionMapper->update($resolution);
 
 		$this->auditLogService->log(
 			$resolution->getMeetingId(),
-			$actorUserId,
-			'vote_cast',
+			$userId,
+			'resolution_votes_updated',
 			AuditLog::ENTITY_RESOLUTION,
 			$resolutionId,
-			(string)json_encode(['userId' => $userId, 'vote' => $vote]),
+			(string)json_encode(['yes' => $yes, 'no' => $no, 'abstention' => $abstention]),
 		);
 
-		return $voteEntity;
+		return $resolution;
 	}
 
 	/**
-	 * Lists all resolutions, each with meeting date and votes.
+	 * Lists all resolutions, each with meeting date.
 	 *
 	 * @return array<int, array<string, mixed>>
 	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
@@ -133,7 +117,7 @@ class ResolutionService {
 	}
 
 	/**
-	 * Single resolution with meeting date and votes.
+	 * Single resolution with meeting date.
 	 *
 	 * @return array<string, mixed>
 	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
@@ -185,7 +169,6 @@ class ResolutionService {
 				[
 					'meetingDate' => $meeting->getStartDate()?->format(\DateTime::ATOM),
 					'meetingTitle' => $meeting->getTitle(),
-					'votes' => $this->voteMapper->findByResolutionId($resolution->getId()),
 				],
 			);
 		}

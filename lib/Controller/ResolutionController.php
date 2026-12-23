@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace OCA\Sitzungen\Controller;
 
-use OCA\Sitzungen\Db\ResolutionVote;
 use OCA\Sitzungen\Exception\ForbiddenException;
 use OCA\Sitzungen\Service\ResolutionService;
 use OCP\AppFramework\ApiController;
@@ -57,7 +56,7 @@ class ResolutionController extends ApiController {
 	}
 
 	/**
-	 * List all resolutions, each with meeting date and votes (any board member)
+	 * List all resolutions, each with meeting date (any board member)
 	 *
 	 * @return DataResponse<Http::STATUS_OK, array<int, array<string, mixed>>, array{}>|DataResponse<Http::STATUS_FORBIDDEN, array{message: string}, array{}>
 	 */
@@ -72,7 +71,7 @@ class ResolutionController extends ApiController {
 	}
 
 	/**
-	 * Single resolution with meeting date and votes (any board member)
+	 * Single resolution with meeting date (any board member)
 	 *
 	 * @param int $id
 	 * @return DataResponse<Http::STATUS_OK, array<string, mixed>, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
@@ -111,27 +110,20 @@ class ResolutionController extends ApiController {
 	}
 
 	/**
-	 * Cast or update a vote (upsert, any board member)
+	 * Replace the vote counters of a resolution (any board member)
 	 *
 	 * @param int $id resolution id
-	 * @param string $userId
-	 * @param string $vote yes|no|abstention
-	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\ResolutionVote, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 * @param int $yes
+	 * @param int $no
+	 * @param int $abstention
+	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\Resolution, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
 	 */
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
-	public function vote(int $id, string $userId, string $vote): DataResponse {
-		$userId = trim($userId);
-		if ($userId === '') {
-			return new DataResponse(['message' => 'Ungültige Benutzer-ID'], Http::STATUS_BAD_REQUEST);
-		}
-		if (!in_array($vote, ResolutionVote::VOTES, true)) {
-			return new DataResponse(['message' => 'Ungültige Stimme'], Http::STATUS_BAD_REQUEST);
-		}
-
+	public function setVotes(int $id, int $yes = 0, int $no = 0, int $abstention = 0): DataResponse {
 		try {
-			$voteEntity = $this->resolutionService->vote($id, $userId, $vote);
-			return new DataResponse($voteEntity);
+			$resolution = $this->resolutionService->setVotes($id, $yes, $no, $abstention);
+			return new DataResponse($resolution);
 		} catch (DoesNotExistException) {
 			return new DataResponse(['message' => 'Beschluss nicht gefunden'], Http::STATUS_NOT_FOUND);
 		} catch (ForbiddenException $e) {
