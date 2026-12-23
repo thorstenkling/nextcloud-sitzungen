@@ -580,7 +580,7 @@ watch(() => route.params.id, async () => {
 			<section v-if="hasActions" class="detail-section">
 				<div class="action-row">
 					<NcButton
-						v-if="isChair && !isApproved && details.meeting.agendaSentAt === null"
+						v-if="isChair && !isApproved && isPlanned && details.meeting.agendaSentAt === null"
 						variant="primary"
 						:disabled="busy !== null"
 						@click="runAction('sendAgenda', () => sendAgenda(meetingId()))">
