@@ -1,0 +1,422 @@
+<script setup lang="ts">
+import { reactive, ref, watch } from 'vue'
+import { EditorContent, useEditor } from '@tiptap/vue-3'
+import StarterKit from '@tiptap/starter-kit'
+import Image from '@tiptap/extension-image'
+import Placeholder from '@tiptap/extension-placeholder'
+import { errorMessage, uploadProtocolEntryImage } from '../api'
+
+const props = defineProps<{
+	/** HTML content of the protocol entry */
+	modelValue: string
+	/** false renders the read-only view instead of the editor */
+	editable: boolean
+	/** placeholder text shown in an empty editor */
+	placeholder?: string
+	/**
+	 * Ensures a protocol entry exists on the server and returns its id.
+	 * Required before the first image upload: new entries are created
+	 * on demand because the upload endpoint needs an entry id.
+	 */
+	ensureEntry(): Promise<number>
+}>()
+
+const emit = defineEmits<{
+	'update:modelValue': [value: string]
+	/** the editor lost focus: save pending changes immediately */
+	save: []
+	/** user-readable error message (e.g. failed image upload) */
+	error: [message: string]
+}>()
+
+// Link and Underline are bundled in StarterKit v3; links must not open
+// on click while editing.
+const editor = useEditor({
+	content: props.modelValue,
+	editable: props.editable,
+	extensions: [
+		StarterKit.configure({
+			link: {
+				openOnClick: false,
+			},
+		}),
+		Image,
+		Placeholder.configure({
+			placeholder: props.placeholder ?? '',
+		}),
+	],
+	onUpdate: () => {
+		emit('update:modelValue', editor.value?.getHTML() ?? '')
+	},
+	onBlur: () => {
+		emit('save')
+	},
+})
+
+// Toolbar active states, refreshed on every editor transaction
+const active = reactive<Record<string, boolean>>({})
+
+function refreshActive() {
+	const e = editor.value
+	if (!e) {
+		return
+	}
+	active.bold = e.isActive('bold')
+	active.italic = e.isActive('italic')
+	active.underline = e.isActive('underline')
+	active.strike = e.isActive('strike')
+	active.heading1 = e.isActive('heading', { level: 1 })
+	active.heading2 = e.isActive('heading', { level: 2 })
+	active.heading3 = e.isActive('heading', { level: 3 })
+	active.bulletList = e.isActive('bulletList')
+	active.orderedList = e.isActive('orderedList')
+	active.blockquote = e.isActive('blockquote')
+	active.code = e.isActive('code')
+	active.link = e.isActive('link')
+}
+
+watch(editor, (e) => {
+	if (!e) {
+		return
+	}
+	e.on('transaction', refreshActive)
+	refreshActive()
+}, { immediate: true })
+
+watch(() => props.editable, (editable) => {
+	editor.value?.setEditable(editable)
+})
+
+// External content changes (e.g. initial load) go into the editor, but
+// never while it is focused (cursor preservation) and never for changes
+// the editor itself emitted (avoids feedback loops).
+watch(() => props.modelValue, (value) => {
+	const e = editor.value
+	if (!e || e.isFocused || value === e.getHTML()) {
+		return
+	}
+	e.commands.setContent(value)
+})
+
+function toggleLink() {
+	const e = editor.value
+	if (!e) {
+		return
+	}
+	if (e.isActive('link')) {
+		e.chain().focus().unsetLink().run()
+		return
+	}
+	const url = window.prompt('Link-URL eingeben (z. B. https://example.com)')
+	if (url !== null && url.trim() !== '') {
+		e.chain().focus().setLink({ href: url.trim() }).run()
+	}
+}
+
+const fileInput = ref<HTMLInputElement | null>(null)
+const uploading = ref(false)
+
+function pickImage() {
+	fileInput.value?.click()
+}
+
+async function onImagePicked(event: Event) {
+	const input = event.target as HTMLInputElement
+	const file = input.files?.[0]
+	// reset so picking the same file again triggers another change event
+	input.value = ''
+	if (!file) {
+		return
+	}
+	uploading.value = true
+	try {
+		const entryId = await props.ensureEntry()
+		const image = await uploadProtocolEntryImage(entryId, file)
+		editor.value?.chain().focus().setImage({ src: image.url }).run()
+	} catch (e) {
+		emit('error', errorMessage(e))
+	} finally {
+		uploading.value = false
+	}
+}
+</script>
+
+<template>
+	<div class="protocol-editor">
+		<template v-if="editable">
+			<div class="editor-toolbar">
+				<button
+					type="button"
+					class="toolbar-btn"
+					:class="{ 'is-active': active.bold }"
+					title="Fett"
+					@mousedown.prevent
+					@click="editor?.chain().focus().toggleBold().run()">
+					<strong>B</strong>
+				</button>
+				<button
+					type="button"
+					class="toolbar-btn"
+					:class="{ 'is-active': active.italic }"
+					title="Kursiv"
+					@mousedown.prevent
+					@click="editor?.chain().focus().toggleItalic().run()">
+					<em>I</em>
+				</button>
+				<button
+					type="button"
+					class="toolbar-btn"
+					:class="{ 'is-active': active.underline }"
+					title="Unterstrichen"
+					@mousedown.prevent
+					@click="editor?.chain().focus().toggleUnderline().run()">
+					<u>U</u>
+				</button>
+				<button
+					type="button"
+					class="toolbar-btn"
+					:class="{ 'is-active': active.strike }"
+					title="Durchgestrichen"
+					@mousedown.prevent
+					@click="editor?.chain().focus().toggleStrike().run()">
+					<s>S</s>
+				</button>
+				<button
+					type="button"
+					class="toolbar-btn"
+					:class="{ 'is-active': active.heading1 }"
+					title="Überschrift 1"
+					@mousedown.prevent
+					@click="editor?.chain().focus().toggleHeading({ level: 1 }).run()">
+					H1
+				</button>
+				<button
+					type="button"
+					class="toolbar-btn"
+					:class="{ 'is-active': active.heading2 }"
+					title="Überschrift 2"
+					@mousedown.prevent
+					@click="editor?.chain().focus().toggleHeading({ level: 2 }).run()">
+					H2
+				</button>
+				<button
+					type="button"
+					class="toolbar-btn"
+					:class="{ 'is-active': active.heading3 }"
+					title="Überschrift 3"
+					@mousedown.prevent
+					@click="editor?.chain().focus().toggleHeading({ level: 3 }).run()">
+					H3
+				</button>
+				<button
+					type="button"
+					class="toolbar-btn"
+					:class="{ 'is-active': active.bulletList }"
+					title="Aufzählung"
+					@mousedown.prevent
+					@click="editor?.chain().focus().toggleBulletList().run()">
+					&bull;
+				</button>
+				<button
+					type="button"
+					class="toolbar-btn"
+					:class="{ 'is-active': active.orderedList }"
+					title="Nummerierte Liste"
+					@mousedown.prevent
+					@click="editor?.chain().focus().toggleOrderedList().run()">
+					1.
+				</button>
+				<button
+					type="button"
+					class="toolbar-btn"
+					:class="{ 'is-active': active.blockquote }"
+					title="Zitat"
+					@mousedown.prevent
+					@click="editor?.chain().focus().toggleBlockquote().run()">
+					&bdquo;
+				</button>
+				<button
+					type="button"
+					class="toolbar-btn"
+					:class="{ 'is-active': active.code }"
+					title="Code"
+					@mousedown.prevent
+					@click="editor?.chain().focus().toggleCode().run()">
+					Code
+				</button>
+				<button
+					type="button"
+					class="toolbar-btn"
+					:class="{ 'is-active': active.link }"
+					title="Link"
+					@mousedown.prevent
+					@click="toggleLink">
+					Link
+				</button>
+				<button
+					type="button"
+					class="toolbar-btn"
+					title="Bild einfügen"
+					:disabled="uploading"
+					@mousedown.prevent
+					@click="pickImage">
+					{{ uploading ? 'Bild wird hochgeladen …' : 'Bild' }}
+				</button>
+			</div>
+			<EditorContent :editor="editor" class="protocol-input" />
+			<input
+				ref="fileInput"
+				type="file"
+				accept="image/*"
+				class="image-file-input"
+				@change="onImagePicked">
+		</template>
+		<!-- eslint-disable-next-line vue/no-v-html -- the backend sanitizes stored HTML against a tag/attribute whitelist -->
+		<div v-else class="protocol-input protocol-readonly" v-html="modelValue" />
+	</div>
+</template>
+
+<style scoped>
+.protocol-editor {
+	width: 100%;
+}
+
+.editor-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	margin-bottom: 4px;
+}
+
+.toolbar-btn {
+	/* reset Nextcloud core server.css global button width/min-height */
+	width: auto;
+	min-height: 0;
+	padding: 4px 10px;
+	border: 1px solid var(--color-border-dark);
+	border-radius: var(--border-radius-large);
+	background: var(--color-main-background);
+	color: var(--color-main-text);
+	font-size: 14px;
+	cursor: pointer;
+}
+
+.toolbar-btn:hover {
+	background: var(--color-background-hover);
+}
+
+.toolbar-btn.is-active {
+	background: var(--color-primary);
+	border-color: var(--color-primary);
+	color: var(--color-primary-text);
+}
+
+.toolbar-btn:disabled {
+	opacity: 0.6;
+	cursor: default;
+}
+
+.image-file-input {
+	display: none;
+}
+
+/* bordered box around the TipTap editing surface */
+.protocol-input {
+	box-sizing: border-box;
+	width: 100%;
+	max-width: 100%;
+	border: 1px solid var(--color-border-dark);
+	border-radius: var(--border-radius-large);
+	background: var(--color-main-background);
+	color: var(--color-main-text);
+	font-size: 14px;
+	line-height: 1.5;
+}
+
+.protocol-input:focus-within {
+	border-color: var(--color-primary);
+}
+
+/* the actual editing surface rendered by TipTap; width/border/background
+   must be reset explicitly: Nextcloud core styles every
+   div[contenteditable] globally with width:130px and a 2px border */
+.protocol-input :deep(.tiptap) {
+	box-sizing: border-box;
+	width: 100%;
+	max-width: 100%;
+	min-height: 9em;
+	padding: 10px 12px;
+	border: none;
+	border-radius: 0;
+	background: transparent;
+	outline: none;
+}
+
+.protocol-input :deep(.tiptap .is-empty::before) {
+	content: attr(data-placeholder);
+	color: var(--color-text-maxcontrast);
+	float: left;
+	height: 0;
+	pointer-events: none;
+}
+
+.protocol-input :deep(img) {
+	max-width: 100%;
+	height: auto;
+}
+
+.protocol-input :deep(blockquote) {
+	margin: 0.5em 0;
+	padding-left: 12px;
+	border-left: 3px solid var(--color-border-dark);
+	color: var(--color-text-maxcontrast);
+}
+
+.protocol-input :deep(pre) {
+	background: var(--color-background-dark);
+	padding: 8px 10px;
+	border-radius: var(--border-radius-large);
+	overflow-x: auto;
+}
+
+.protocol-readonly {
+	padding: 10px 12px;
+	min-height: 9em;
+	background: var(--color-background-dark);
+}
+
+.protocol-readonly :deep(h1),
+.protocol-readonly :deep(h2),
+.protocol-readonly :deep(h3) {
+	margin: 0.5em 0;
+}
+
+.protocol-readonly :deep(p) {
+	margin: 0.25em 0;
+}
+
+.protocol-readonly :deep(ul),
+.protocol-readonly :deep(ol) {
+	margin: 0.25em 0;
+	padding-left: 24px;
+}
+
+.protocol-readonly :deep(blockquote) {
+	margin: 0.5em 0;
+	padding-left: 12px;
+	border-left: 3px solid var(--color-border-dark);
+	color: var(--color-text-maxcontrast);
+}
+
+.protocol-readonly :deep(pre) {
+	background: var(--color-background-hover);
+	padding: 8px 10px;
+	border-radius: var(--border-radius-large);
+	overflow-x: auto;
+}
+
+.protocol-readonly :deep(img) {
+	max-width: 100%;
+	height: auto;
+}
+</style>

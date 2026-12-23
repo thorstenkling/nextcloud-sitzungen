@@ -232,6 +232,25 @@ export async function deleteProtocolEntry(id: number): Promise<void> {
 	await axios.delete(apiUrl(`/protocol-entries/${id}`))
 }
 
+export interface UploadedImage {
+	id: number
+	url: string
+}
+
+/**
+ * Upload an image attached to a protocol entry (multipart field "image").
+ * Returns the image id and the absolute URL of the image serving endpoint.
+ *
+ * @param entryId protocol entry id the image is attached to
+ * @param file the image file from the file picker
+ */
+export async function uploadProtocolEntryImage(entryId: number, file: File): Promise<UploadedImage> {
+	const form = new FormData()
+	form.append('image', file)
+	const { data } = await axios.post(apiUrl(`/protocol-entries/${entryId}/images`), form)
+	return data
+}
+
 /**
  * Combine the date picker and time picker values into the API datetime format.
  *

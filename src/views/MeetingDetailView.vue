@@ -6,7 +6,6 @@ import NcDateTime from '@nextcloud/vue/components/NcDateTime'
 import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
-import type { Directive } from 'vue'
 import {
 	addAgendaItem,
 	addParticipant,
@@ -32,6 +31,7 @@ import {
 	updateProtocolEntry,
 } from '../api'
 import type { AgendaItem, ChairGroupUser, MemberGroupUser, MeetingDetails, Participant } from '../api'
+import ProtocolEditor from '../components/ProtocolEditor.vue'
 import { loadMeetings, meetingGroup } from '../store'
 
 const route = useRoute()
@@ -182,8 +182,9 @@ async function saveProtocol(item: AgendaItem) {
 	protocolSaveTimers.delete(item.id)
 	const html = (protocolDrafts.value[item.id] ?? '').trim()
 	const entryId = protocolEntryIds.value[item.id]
-	// strip tags to detect an emptied editor
-	const isEmpty = html.replace(/<[^>]*>/g, '').trim() === ''
+	// strip tags to detect an emptied editor; an entry that only
+	// contains an image is not empty
+	const isEmpty = html.replace(/<[^>]*>/g, '').trim() === '' && !/<img[\s>]/i.test(html)
 	if (isEmpty) {
 		if (entryId !== undefined) {
 			await deleteProtocolEntry(entryId)
@@ -202,29 +203,9 @@ async function saveProtocol(item: AgendaItem) {
 	actionError.value = null
 }
 
-// Toolbar formatting: mousedown.prevent on the buttons keeps the selection
-// inside the contenteditable, so execCommand applies to it.
-function execFormat(command: string) {
-	document.execCommand(command, false)
-}
-
-// Rich text editor content binding: sets innerHTML on mount and on external
-// value changes, but never while the editor is focused (cursor preservation).
-// Pasted content is inserted as plain text; the server additionally
-// sanitizes stored HTML against a tag whitelist.
-const vRichText: Directive<HTMLElement, string> = {
-	mounted(el, binding) {
-		el.innerHTML = binding.value ?? ''
-	},
-	updated(el, binding) {
-		if (binding.value !== binding.oldValue && document.activeElement !== el) {
-			el.innerHTML = binding.value ?? ''
-		}
-	},
-}
-
-function onProtocolInput(item: AgendaItem, event: Event) {
-	const html = (event.target as HTMLElement).innerHTML
+// Protocol editor events: typing updates the draft and restarts the
+// debounced save; leaving the editor saves pending changes immediately.
+function onProtocolUpdate(item: AgendaItem, html: string) {
 	protocolDrafts.value[item.id] = html
 	const pending = protocolSaveTimers.get(item.id)
 	if (pending !== undefined) {
@@ -237,13 +218,7 @@ function onProtocolInput(item: AgendaItem, event: Event) {
 	}, 1000))
 }
 
-function onProtocolPaste(event: ClipboardEvent) {
-	event.preventDefault()
-	const text = event.clipboardData?.getData('text/plain') ?? ''
-	document.execCommand('insertText', false, text)
-}
-
-function onProtocolBlur(item: AgendaItem) {
+function onProtocolSave(item: AgendaItem) {
 	const pending = protocolSaveTimers.get(item.id)
 	if (pending !== undefined) {
 		clearTimeout(pending)
@@ -252,6 +227,26 @@ function onProtocolBlur(item: AgendaItem) {
 			actionError.value = errorMessage(e)
 		})
 	}
+}
+
+/**
+ * Ensures a protocol entry exists for the item and returns its id.
+ * Needed before the first image upload: the upload endpoint requires
+ * an existing entry, so new entries are created on demand.
+ *
+ * @param {AgendaItem} item the agenda item
+ * @return {Promise<number>} the protocol entry id
+ */
+async function ensureProtocolEntry(item: AgendaItem): Promise<number> {
+	const existing = protocolEntryIds.value[item.id]
+	if (existing !== undefined) {
+		return existing
+	}
+	const html = (protocolDrafts.value[item.id] ?? '').trim()
+	const entry = await createProtocolEntry(item.id, html === '' ? '<p></p>' : html)
+	protocolEntryIds.value[item.id] = entry.id
+	protocolEntryAuthors.value[item.id] = entry.author
+	return entry.id
 }
 
 const groupRoute = computed(() => {
@@ -896,50 +891,14 @@ watch(() => route.params.id, async () => {
 						<h4 class="detail-sub-title protocol-item-title">
 							{{ item.title }}
 						</h4>
-						<div class="protocol-editor">
-							<div v-if="canEditProtocol(item)" class="editor-toolbar">
-								<button
-									type="button"
-									class="toolbar-btn"
-									title="Fett"
-									@mousedown.prevent
-									@click="execFormat('bold')">
-									<strong>B</strong>
-								</button>
-								<button
-									type="button"
-									class="toolbar-btn"
-									title="Kursiv"
-									@mousedown.prevent
-									@click="execFormat('italic')">
-									<em>I</em>
-								</button>
-								<button
-									type="button"
-									class="toolbar-btn"
-									title="Unterstrichen"
-									@mousedown.prevent
-									@click="execFormat('underline')">
-									<u>U</u>
-								</button>
-								<button
-									type="button"
-									class="toolbar-btn"
-									title="Aufzählung"
-									@mousedown.prevent
-									@click="execFormat('insertUnorderedList')">
-									&bull;
-								</button>
-							</div>
-							<div
-								v-rich-text="protocolDrafts[item.id] ?? ''"
-								class="protocol-input"
-								:contenteditable="canEditProtocol(item) ? 'true' : 'false'"
-								:data-placeholder="'Protokoll zu „' + item.title + '“ …'"
-								@input="onProtocolInput(item, $event)"
-								@paste="onProtocolPaste"
-								@blur="onProtocolBlur(item)" />
-						</div>
+						<ProtocolEditor
+							:model-value="protocolDrafts[item.id] ?? ''"
+							:editable="canEditProtocol(item)"
+							:placeholder="'Protokoll zu „' + item.title + '“ …'"
+							:ensure-entry="() => ensureProtocolEntry(item)"
+							@update:model-value="onProtocolUpdate(item, $event)"
+							@save="onProtocolSave(item)"
+							@error="actionError = $event" />
 					</div>
 				</template>
 			</section>
@@ -1308,62 +1267,5 @@ watch(() => route.params.id, async () => {
 
 .protocol-item-title {
 	margin-bottom: 6px;
-}
-
-.protocol-editor {
-	width: 100%;
-}
-
-.editor-toolbar {
-	display: flex;
-	gap: 4px;
-	margin-bottom: 4px;
-}
-
-.toolbar-btn {
-	/* reset Nextcloud core server.css global button width/min-height */
-	width: auto;
-	min-height: 0;
-	padding: 4px 10px;
-	border: 1px solid var(--color-border-dark);
-	border-radius: var(--border-radius-large);
-	background: var(--color-main-background);
-	color: var(--color-main-text);
-	font-size: 14px;
-	cursor: pointer;
-}
-
-.toolbar-btn:hover {
-	background: var(--color-background-hover);
-}
-
-/* full-width rich text box, auto-growing height, minimum ~5 lines */
-.protocol-input {
-	box-sizing: border-box;
-	width: 100%;
-	max-width: 100%;
-	min-height: 9em;
-	padding: 10px 12px;
-	border: 1px solid var(--color-border-dark);
-	border-radius: var(--border-radius-large);
-	background: var(--color-main-background);
-	color: var(--color-main-text);
-	font-size: 14px;
-	line-height: 1.5;
-	outline: none;
-}
-
-.protocol-input:focus {
-	border-color: var(--color-primary);
-}
-
-.protocol-input:empty::before {
-	content: attr(data-placeholder);
-	color: var(--color-text-maxcontrast);
-	pointer-events: none;
-}
-
-.protocol-input[contenteditable='false'] {
-	background: var(--color-background-dark);
 }
 </style>
