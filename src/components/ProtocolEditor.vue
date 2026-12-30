@@ -87,6 +87,7 @@ function refreshActive() {
 	active.code = e.isActive('code')
 	active.link = e.isActive('link')
 	active.table = e.isActive('table')
+	active.paragraph = e.isActive('paragraph')
 }
 
 // Tracks whether a native HTML5 drag (e.g. dragging a text selection)
@@ -328,7 +329,13 @@ function toggleLink() {
 
 const fileInput = ref<HTMLInputElement | null>(null)
 const uploading = ref(false)
-const tableMenuOpen = ref(false)
+// Which toolbar dropdown is currently open (null = none). Only one dropdown
+// can be open at a time.
+const openDropdown = ref<string | null>(null)
+
+function toggleDropdown(name: string) {
+	openDropdown.value = openDropdown.value === name ? null : name
+}
 
 // Right-click context menu state (shown when right-clicking inside a table)
 const contextMenuVisible = ref(false)
@@ -339,11 +346,35 @@ function insertTable(rows: number, cols: number) {
 	editor.value?.chain().focus().insertTable({ rows, cols, withHeaderRow: true }).run()
 }
 
-// Close the table dropdown when clicking outside
+// Remove all inline marks (bold, italic, ...) and convert block nodes
+// (headings, quotes, lists) back to plain paragraphs.
+function clearFormatting() {
+	editor.value?.chain().focus().unsetAllMarks().clearNodes().run()
+}
+
+// Material Design Icon paths (24x24 viewBox) for the toolbar buttons.
+const icons: Record<string, string> = {
+	bold: 'M15.6 10.79c.97-.67 1.65-1.77 1.65-2.79 0-2.26-1.75-4-4-4H7v14h7.04c2.09 0 3.71-1.7 3.71-3.79 0-1.52-.86-2.82-2.15-3.42zM10 6.5h3c.83 0 1.5.67 1.5 1.5s-.67 1.5-1.5 1.5h-3v-3zm3.5 9H10v-3h3.5c.83 0 1.5.67 1.5 1.5s-.67 1.5-1.5 1.5z',
+	italic: 'M10 4v3h2.21l-3.42 8H6v3h8v-3h-2.21l3.42-8H18V4z',
+	underline: 'M12 17c3.31 0 6-2.69 6-6V3h-2.5v8c0 1.93-1.57 3.5-3.5 3.5S8.5 12.93 8.5 11V3H6v8c0 3.31 2.69 6 6 6zm-7 2v2h14v-2H5z',
+	strike: 'M10 19h4v-3h-4v3zM5 4v3h5v3h4V7h5V4H5zM3 14h18v-2H3v2z',
+	styles: 'M9 4v3h5v12h3V7h5V4H9zm-6 8h3v7h3v-7h3V9H3v3z',
+	bulletList: 'M4 10.5c-.83 0-1.5.67-1.5 1.5s.67 1.5 1.5 1.5 1.5-.67 1.5-1.5-.67-1.5-1.5-1.5zm0-6c-.83 0-1.5.67-1.5 1.5S3.17 7.5 4 7.5 5.5 6.83 5.5 6 4.83 4.5 4 4.5zm0 12c-.83 0-1.5.67-1.5 1.5s.67 1.5 1.5 1.5 1.5-.67 1.5-1.5-.67-1.5-1.5-1.5zM7 19h14v-2H7v2zm0-6h14v-2H7v2zm0-8v2h14V5H7z',
+	orderedList: 'M2 17h2v.5H3v1h1v.5H2v1h3v-4H2v1zm1-9h1V4H2v1h1v3zm-1 3h1.8L2 13.1v.9h3v-1H3.2L5 10.9V10H2v1zm5-6v2h14V5H7zm0 14h14v-2H7v2zm0-6h14v-2H7v2z',
+	quote: 'M6 17h3l2-4V7H5v6h3zm8 0h3l2-4V7h-6v6h3z',
+	code: 'M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z',
+	link: 'M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z',
+	image: 'M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z',
+	table: 'M20 3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 2v3H4V5h16zM4 19v-6h4v6H4zm6 0v-6h4v6h-4zm6 0v-6h4v6h-4z',
+	clear: 'M3.27 5L2 6.27l6.97 6.97L6.5 19h3l1.57-3.66L16.73 21 18 19.73 3.27 5zM6 5v.18L8.82 8h1.79l-.92 2.06c.67.24 1.24.67 1.62 1.21L13.17 8H21v2h-3.16l-2.54 2.54L17.5 15c.59-.59.58-1.54-.02-2.12L13.5 9H15V7h-2.5l-1.84-1.84L6 5z',
+	chevronDown: 'M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z',
+}
+
+// Close dropdowns when clicking outside
 function onDocumentClick(event: MouseEvent) {
 	const target = event.target as HTMLElement
 	if (!target.closest('.toolbar-dropdown')) {
-		tableMenuOpen.value = false
+		openDropdown.value = null
 	}
 	if (!target.closest('.table-context-menu')) {
 		contextMenuVisible.value = false
@@ -353,7 +384,7 @@ function onDocumentClick(event: MouseEvent) {
 function onDocumentKeydown(event: KeyboardEvent) {
 	if (event.key === 'Escape') {
 		contextMenuVisible.value = false
-		tableMenuOpen.value = false
+		openDropdown.value = null
 	}
 }
 
@@ -528,9 +559,10 @@ function onPasteCapture(event: ClipboardEvent) {
 </script>
 
 <template>
-	<div class="protocol-editor">
+	<div class="protocol-editor" :class="{ 'protocol-editor-editable': editable }">
 		<template v-if="editable">
 			<div class="editor-toolbar">
+				<!-- Inline formatting -->
 				<button
 					type="button"
 					class="toolbar-btn"
@@ -538,7 +570,11 @@ function onPasteCapture(event: ClipboardEvent) {
 					title="Fett"
 					@mousedown.prevent
 					@click="editor?.chain().focus().toggleBold().run()">
-					<strong>B</strong>
+					<svg width="16"
+						height="16"
+						viewBox="0 0 24 24"
+						fill="currentColor"
+						aria-hidden="true"><path :d="icons.bold" /></svg>
 				</button>
 				<button
 					type="button"
@@ -547,7 +583,11 @@ function onPasteCapture(event: ClipboardEvent) {
 					title="Kursiv"
 					@mousedown.prevent
 					@click="editor?.chain().focus().toggleItalic().run()">
-					<em>I</em>
+					<svg width="16"
+						height="16"
+						viewBox="0 0 24 24"
+						fill="currentColor"
+						aria-hidden="true"><path :d="icons.italic" /></svg>
 				</button>
 				<button
 					type="button"
@@ -556,7 +596,11 @@ function onPasteCapture(event: ClipboardEvent) {
 					title="Unterstrichen"
 					@mousedown.prevent
 					@click="editor?.chain().focus().toggleUnderline().run()">
-					<u>U</u>
+					<svg width="16"
+						height="16"
+						viewBox="0 0 24 24"
+						fill="currentColor"
+						aria-hidden="true"><path :d="icons.underline" /></svg>
 				</button>
 				<button
 					type="button"
@@ -565,71 +609,131 @@ function onPasteCapture(event: ClipboardEvent) {
 					title="Durchgestrichen"
 					@mousedown.prevent
 					@click="editor?.chain().focus().toggleStrike().run()">
-					<s>S</s>
+					<svg width="16"
+						height="16"
+						viewBox="0 0 24 24"
+						fill="currentColor"
+						aria-hidden="true"><path :d="icons.strike" /></svg>
 				</button>
-				<button
-					type="button"
-					class="toolbar-btn"
-					:class="{ 'is-active': active.heading1 }"
-					title="Überschrift 1"
-					@mousedown.prevent
-					@click="editor?.chain().focus().toggleHeading({ level: 2 }).run()">
-					H1
-				</button>
-				<button
-					type="button"
-					class="toolbar-btn"
-					:class="{ 'is-active': active.heading2 }"
-					title="Überschrift 2"
-					@mousedown.prevent
-					@click="editor?.chain().focus().toggleHeading({ level: 3 }).run()">
-					H2
-				</button>
-				<button
-					type="button"
-					class="toolbar-btn"
-					:class="{ 'is-active': active.heading3 }"
-					title="Überschrift 3"
-					@mousedown.prevent
-					@click="editor?.chain().focus().toggleHeading({ level: 4 }).run()">
-					H3
-				</button>
-				<button
-					type="button"
-					class="toolbar-btn"
-					:class="{ 'is-active': active.bulletList }"
-					title="Aufzählung"
-					@mousedown.prevent
-					@click="editor?.chain().focus().toggleBulletList().run()">
-					&bull;
-				</button>
-				<button
-					type="button"
-					class="toolbar-btn"
-					:class="{ 'is-active': active.orderedList }"
-					title="Nummerierte Liste"
-					@mousedown.prevent
-					@click="editor?.chain().focus().toggleOrderedList().run()">
-					1.
-				</button>
-				<button
-					type="button"
-					class="toolbar-btn"
-					:class="{ 'is-active': active.blockquote }"
-					title="Zitat"
-					@mousedown.prevent
-					@click="editor?.chain().focus().toggleBlockquote().run()">
-					&bdquo;
-				</button>
-				<button
-					type="button"
-					class="toolbar-btn"
-					:class="{ 'is-active': active.code }"
-					title="Code"
-					@mousedown.prevent
-					@click="editor?.chain().focus().toggleCode().run()">
-					Code
-				</button>
+				<div class="toolbar-separator" />
+				<!-- Lists dropdown -->
+				<div class="toolbar-dropdown">
+					<button
+						type="button"
+						class="toolbar-btn"
+						:class="{ 'is-active': active.bulletList || active.orderedList }"
+						title="Listen"
+						@mousedown.prevent
+						@click="toggleDropdown('lists')">
+						<svg width="16"
+							height="16"
+							viewBox="0 0 24 24"
+							fill="currentColor"
+							aria-hidden="true"><path :d="icons.bulletList" /></svg>
+						<svg class="chevron"
+							width="12"
+							height="12"
+							viewBox="0 0 24 24"
+							fill="currentColor"
+							aria-hidden="true"><path :d="icons.chevronDown" /></svg>
+					</button>
+					<div v-if="openDropdown === 'lists'" class="toolbar-dropdown-menu">
+						<button type="button"
+							class="dropdown-item"
+							:class="{ 'is-active': active.bulletList }"
+							@mousedown.prevent
+							@click="editor?.chain().focus().toggleBulletList().run(); openDropdown = null">
+							<svg width="14"
+								height="14"
+								viewBox="0 0 24 24"
+								fill="currentColor"
+								aria-hidden="true"><path :d="icons.bulletList" /></svg>
+							Aufzählung
+						</button>
+						<button type="button"
+							class="dropdown-item"
+							:class="{ 'is-active': active.orderedList }"
+							@mousedown.prevent
+							@click="editor?.chain().focus().toggleOrderedList().run(); openDropdown = null">
+							<svg width="14"
+								height="14"
+								viewBox="0 0 24 24"
+								fill="currentColor"
+								aria-hidden="true"><path :d="icons.orderedList" /></svg>
+							Nummerierte Liste
+						</button>
+					</div>
+				</div>
+				<div class="toolbar-separator" />
+				<!-- Text styles dropdown (headings, quote, code) -->
+				<div class="toolbar-dropdown">
+					<button
+						type="button"
+						class="toolbar-btn"
+						:class="{ 'is-active': active.heading1 || active.heading2 || active.heading3 || active.blockquote || active.code }"
+						title="Text Stile"
+						@mousedown.prevent
+						@click="toggleDropdown('styles')">
+						<svg width="16"
+							height="16"
+							viewBox="0 0 24 24"
+							fill="currentColor"
+							aria-hidden="true"><path :d="icons.styles" /></svg>
+						<svg class="chevron"
+							width="12"
+							height="12"
+							viewBox="0 0 24 24"
+							fill="currentColor"
+							aria-hidden="true"><path :d="icons.chevronDown" /></svg>
+					</button>
+					<div v-if="openDropdown === 'styles'" class="toolbar-dropdown-menu">
+						<button type="button"
+							class="dropdown-item"
+							:class="{ 'is-active': active.paragraph }"
+							@mousedown.prevent
+							@click="editor?.chain().focus().setParagraph().run(); openDropdown = null">
+							Normaler Text
+						</button>
+						<button type="button"
+							class="dropdown-item dropdown-heading-1"
+							:class="{ 'is-active': active.heading1 }"
+							@mousedown.prevent
+							@click="editor?.chain().focus().toggleHeading({ level: 2 }).run(); openDropdown = null">
+							Überschrift 1
+						</button>
+						<button type="button"
+							class="dropdown-item dropdown-heading-2"
+							:class="{ 'is-active': active.heading2 }"
+							@mousedown.prevent
+							@click="editor?.chain().focus().toggleHeading({ level: 3 }).run(); openDropdown = null">
+							Überschrift 2
+						</button>
+						<button type="button"
+							class="dropdown-item dropdown-heading-3"
+							:class="{ 'is-active': active.heading3 }"
+							@mousedown.prevent
+							@click="editor?.chain().focus().toggleHeading({ level: 4 }).run(); openDropdown = null">
+							Überschrift 3
+						</button>
+						<div class="dropdown-divider" />
+						<button type="button"
+							class="dropdown-item dropdown-quote"
+							:class="{ 'is-active': active.blockquote }"
+							@mousedown.prevent
+							@click="editor?.chain().focus().toggleBlockquote().run(); openDropdown = null">
+							Zitat
+						</button>
+						<button type="button"
+							class="dropdown-item dropdown-code"
+							:class="{ 'is-active': active.code }"
+							@mousedown.prevent
+							@click="editor?.chain().focus().toggleCode().run(); openDropdown = null">
+							Code
+						</button>
+					</div>
+				</div>
+				<div class="toolbar-separator" />
+				<!-- Insert: link, image -->
 				<button
 					type="button"
 					class="toolbar-btn"
@@ -637,7 +741,11 @@ function onPasteCapture(event: ClipboardEvent) {
 					title="Link"
 					@mousedown.prevent
 					@click="toggleLink">
-					Link
+					<svg width="16"
+						height="16"
+						viewBox="0 0 24 24"
+						fill="currentColor"
+						aria-hidden="true"><path :d="icons.link" /></svg>
 				</button>
 				<button
 					v-if="uploadImage"
@@ -647,7 +755,11 @@ function onPasteCapture(event: ClipboardEvent) {
 					:disabled="uploading"
 					@mousedown.prevent
 					@click="pickImage">
-					{{ uploading ? 'Bild wird hochgeladen …' : 'Bild' }}
+					<svg width="16"
+						height="16"
+						viewBox="0 0 24 24"
+						fill="currentColor"
+						aria-hidden="true"><path :d="icons.image" /></svg>
 				</button>
 				<!-- Table dropdown -->
 				<div class="toolbar-dropdown">
@@ -657,27 +769,37 @@ function onPasteCapture(event: ClipboardEvent) {
 						:class="{ 'is-active': active.table }"
 						title="Tabelle"
 						@mousedown.prevent
-						@click="tableMenuOpen = !tableMenuOpen">
-						Tabelle ▾
+						@click="toggleDropdown('table')">
+						<svg width="16"
+							height="16"
+							viewBox="0 0 24 24"
+							fill="currentColor"
+							aria-hidden="true"><path :d="icons.table" /></svg>
+						<svg class="chevron"
+							width="12"
+							height="12"
+							viewBox="0 0 24 24"
+							fill="currentColor"
+							aria-hidden="true"><path :d="icons.chevronDown" /></svg>
 					</button>
-					<div v-if="tableMenuOpen" class="toolbar-dropdown-menu">
+					<div v-if="openDropdown === 'table'" class="toolbar-dropdown-menu">
 						<template v-if="!active.table">
 							<button type="button"
 								class="dropdown-item"
 								@mousedown.prevent
-								@click="insertTable(3, 3); tableMenuOpen = false">
+								@click="insertTable(3, 3); openDropdown = null">
 								Tabelle einfügen (3×3)
 							</button>
 							<button type="button"
 								class="dropdown-item"
 								@mousedown.prevent
-								@click="insertTable(2, 2); tableMenuOpen = false">
+								@click="insertTable(2, 2); openDropdown = null">
 								Tabelle einfügen (2×2)
 							</button>
 							<button type="button"
 								class="dropdown-item"
 								@mousedown.prevent
-								@click="insertTable(4, 2); tableMenuOpen = false">
+								@click="insertTable(4, 2); openDropdown = null">
 								Tabelle einfügen (4×2)
 							</button>
 						</template>
@@ -685,69 +807,83 @@ function onPasteCapture(event: ClipboardEvent) {
 							<button type="button"
 								class="dropdown-item"
 								@mousedown.prevent
-								@click="editor?.chain().focus().addColumnBefore().run(); tableMenuOpen = false">
+								@click="editor?.chain().focus().addColumnBefore().run(); openDropdown = null">
 								Spalte links einfügen
 							</button>
 							<button type="button"
 								class="dropdown-item"
 								@mousedown.prevent
-								@click="editor?.chain().focus().addColumnAfter().run(); tableMenuOpen = false">
+								@click="editor?.chain().focus().addColumnAfter().run(); openDropdown = null">
 								Spalte rechts einfügen
 							</button>
 							<button type="button"
 								class="dropdown-item"
 								@mousedown.prevent
-								@click="editor?.chain().focus().deleteColumn().run(); tableMenuOpen = false">
+								@click="editor?.chain().focus().deleteColumn().run(); openDropdown = null">
 								Spalte löschen
 							</button>
 							<div class="dropdown-divider" />
 							<button type="button"
 								class="dropdown-item"
 								@mousedown.prevent
-								@click="editor?.chain().focus().addRowBefore().run(); tableMenuOpen = false">
+								@click="editor?.chain().focus().addRowBefore().run(); openDropdown = null">
 								Zeile oben einfügen
 							</button>
 							<button type="button"
 								class="dropdown-item"
 								@mousedown.prevent
-								@click="editor?.chain().focus().addRowAfter().run(); tableMenuOpen = false">
+								@click="editor?.chain().focus().addRowAfter().run(); openDropdown = null">
 								Zeile unten einfügen
 							</button>
 							<button type="button"
 								class="dropdown-item"
 								@mousedown.prevent
-								@click="editor?.chain().focus().deleteRow().run(); tableMenuOpen = false">
+								@click="editor?.chain().focus().deleteRow().run(); openDropdown = null">
 								Zeile löschen
 							</button>
 							<div class="dropdown-divider" />
 							<button type="button"
 								class="dropdown-item"
 								@mousedown.prevent
-								@click="editor?.chain().focus().toggleHeaderRow().run(); tableMenuOpen = false">
+								@click="editor?.chain().focus().toggleHeaderRow().run(); openDropdown = null">
 								Kopfzeile umschalten
 							</button>
 							<button type="button"
 								class="dropdown-item"
 								@mousedown.prevent
-								@click="editor?.chain().focus().mergeCells().run(); tableMenuOpen = false">
+								@click="editor?.chain().focus().mergeCells().run(); openDropdown = null">
 								Zellen verbinden
 							</button>
 							<button type="button"
 								class="dropdown-item"
 								@mousedown.prevent
-								@click="editor?.chain().focus().splitCell().run(); tableMenuOpen = false">
+								@click="editor?.chain().focus().splitCell().run(); openDropdown = null">
 								Zelle teilen
 							</button>
 							<div class="dropdown-divider" />
 							<button type="button"
 								class="dropdown-item dropdown-item-danger"
 								@mousedown.prevent
-								@click="editor?.chain().focus().deleteTable().run(); tableMenuOpen = false">
+								@click="editor?.chain().focus().deleteTable().run(); openDropdown = null">
 								Tabelle löschen
 							</button>
 						</template>
 					</div>
 				</div>
+				<div class="toolbar-separator" />
+				<!-- Clear formatting -->
+				<button
+					type="button"
+					class="toolbar-btn"
+					title="Formatierung entfernen"
+					@mousedown.prevent
+					@click="clearFormatting">
+					<svg width="16"
+						height="16"
+						viewBox="0 0 24 24"
+						fill="currentColor"
+						aria-hidden="true"><path :d="icons.clear" /></svg>
+				</button>
 			</div>
 			<div
 				class="editor-drop-zone"
@@ -877,24 +1013,38 @@ function onPasteCapture(event: ClipboardEvent) {
 	width: 100%;
 }
 
+/* One bordered box around toolbar and editing surface (Freescout-style).
+   The border deliberately does NOT change on focus. */
+.protocol-editor-editable {
+	border: 1px solid var(--color-border-dark);
+	border-radius: var(--border-radius-large);
+	background: var(--color-main-background);
+}
+
 .editor-toolbar {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 4px;
-	margin-bottom: 4px;
+	padding: 4px 6px;
+	background: var(--color-background-dark);
+	border-bottom: 1px solid var(--color-border-dark);
+	border-radius: var(--border-radius-large) var(--border-radius-large) 0 0;
 }
 
 .toolbar-btn {
 	/* reset Nextcloud core server.css global button width/min-height */
 	width: auto;
 	min-height: 0;
-	padding: 4px 10px;
-	border: 1px solid var(--color-border-dark);
+	padding: 4px 8px;
+	border: 1px solid transparent;
 	border-radius: var(--border-radius-large);
-	background: var(--color-main-background);
+	background: transparent;
 	color: var(--color-main-text);
 	font-size: 14px;
 	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
 }
 
 .toolbar-btn:hover {
@@ -910,6 +1060,20 @@ function onPasteCapture(event: ClipboardEvent) {
 .toolbar-btn:disabled {
 	opacity: 0.6;
 	cursor: default;
+}
+
+/* Small chevron icon inside dropdown toggle buttons */
+.toolbar-btn .chevron {
+	opacity: 0.6;
+	margin-left: -2px;
+}
+
+/* Vertical separator between toolbar button groups */
+.toolbar-separator {
+	width: 1px;
+	align-self: stretch;
+	margin: 2px 4px;
+	background: var(--color-border-dark);
 }
 
 /* Dropdown menu for table operations */
@@ -933,19 +1097,70 @@ function onPasteCapture(event: ClipboardEvent) {
 }
 
 .dropdown-item {
-	display: block;
+	display: flex;
+	align-items: center;
+	gap: 8px;
 	width: 100%;
 	padding: 6px 12px;
 	border: none;
 	background: transparent;
 	color: var(--color-main-text);
 	font-size: 13px;
+	font-weight: normal;
 	text-align: left;
 	cursor: pointer;
 }
 
 .dropdown-item:hover {
 	background: var(--color-background-hover);
+}
+
+.dropdown-item.is-active {
+	background: var(--color-primary-light);
+	color: var(--color-primary);
+}
+
+.dropdown-item.is-active:hover {
+	background: var(--color-primary-light);
+}
+
+.dropdown-item svg {
+	flex-shrink: 0;
+	opacity: 0.7;
+}
+
+/* Heading size previews in the headings dropdown */
+.dropdown-heading-1 {
+	font-size: 1.5em;
+	font-weight: bold;
+}
+
+.dropdown-heading-2 {
+	font-size: 1.17em;
+	font-weight: bold;
+}
+
+.dropdown-heading-3 {
+	font-size: 1em;
+	font-weight: bold;
+}
+
+/* Quote and code previews in the styles dropdown */
+.dropdown-quote {
+	font-style: italic;
+	color: var(--color-text-maxcontrast);
+	border-left: 3px solid var(--color-border-dark);
+	padding-left: 8px;
+	margin-left: 4px;
+}
+
+.dropdown-code {
+	font-family: monospace;
+	background: var(--color-background-dark);
+	border-radius: 3px;
+	padding: 2px 8px;
+	margin: 2px 4px;
+	width: calc(100% - 8px);
 }
 
 .dropdown-item-danger {
@@ -978,7 +1193,7 @@ function onPasteCapture(event: ClipboardEvent) {
 	inset: 0;
 	z-index: 10;
 	border: 2px dashed var(--color-primary);
-	border-radius: var(--border-radius-large);
+	border-radius: 0 0 var(--border-radius-large) var(--border-radius-large);
 	pointer-events: none;
 	/* No background fill — the text and ProseMirror's drop cursor must
 	   stay visible so the user can see where the image will land. */
@@ -1000,7 +1215,9 @@ function onPasteCapture(event: ClipboardEvent) {
 	box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
 }
 
-/* bordered box around the TipTap editing surface */
+/* bordered box around the TipTap editing surface (readonly variant);
+   in the editable variant the outer .protocol-editor-editable provides
+   the border instead */
 .protocol-input {
 	box-sizing: border-box;
 	width: 100%;
@@ -1013,8 +1230,9 @@ function onPasteCapture(event: ClipboardEvent) {
 	line-height: 1.5;
 }
 
-.protocol-input:focus-within {
-	border-color: var(--color-primary);
+.protocol-editor-editable .protocol-input {
+	border: none;
+	border-radius: 0 0 var(--border-radius-large) var(--border-radius-large);
 }
 
 /* the actual editing surface rendered by TipTap; width/border/background
@@ -1029,6 +1247,17 @@ function onPasteCapture(event: ClipboardEvent) {
 	border: none;
 	border-radius: 0;
 	background: transparent;
+	outline: none;
+}
+
+/* Nextcloud core styles div[contenteditable=true]:hover/:focus/:active with
+   a border and a box-shadow ring (specificity 0,3,1). Neutralize this with
+   higher specificity so the outer box border stays untouched. */
+.protocol-editor .protocol-input :deep(.tiptap:hover),
+.protocol-editor .protocol-input :deep(.tiptap:focus),
+.protocol-editor .protocol-input :deep(.tiptap:active) {
+	border: none;
+	box-shadow: none;
 	outline: none;
 }
 
