@@ -231,6 +231,11 @@ export async function setLocation(id: number, location: string): Promise<Meeting
 	return data
 }
 
+export async function setMeetingStartDate(id: number, startDate: string): Promise<Meeting> {
+	const { data } = await axios.put(apiUrl(`/meetings/${id}/start-date`), { startDate })
+	return data
+}
+
 export async function setChair(id: number, userId: string): Promise<Meeting> {
 	const { data } = await axios.put(apiUrl(`/meetings/${id}/chair`), { userId })
 	return data

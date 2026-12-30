@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcDateTime from '@nextcloud/vue/components/NcDateTime'
+import NcDateTimePicker from '@nextcloud/vue/components/NcDateTimePicker'
 import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
@@ -28,8 +29,10 @@ import {
 	sendAgenda,
 	setChair,
 	setLocation,
+	setMeetingStartDate,
 	setMinuteTaker,
 	startMeeting,
+	toApiDateTime,
 	updateAgendaItem,
 	updateAgendaItemDetails,
 	updateProtocolEntry,
@@ -59,6 +62,9 @@ const memberGroupUsers = ref<MemberGroupUser[]>([])
 const newItemTitle = ref('')
 const newItemInput = ref<HTMLInputElement | null>(null)
 const locationDraft = ref('')
+// Beginn date/time drafts for the header pickers (planned meetings only)
+const startDateDraft = ref<Date | null>(null)
+const startTimeDraft = ref<Date | null>(null)
 
 // Drag & drop state: a row becomes draggable only while its handle is held.
 const dragArmed = ref<number | null>(null)
@@ -105,6 +111,10 @@ const isPlanned = computed(() => details.value?.meeting.status === 'planned')
 
 // Once the protocol is approved the whole meeting is read-only
 const isApproved = computed(() => details.value?.meeting.protocolStatus === 'approved')
+
+// Only planned meetings can be moved to a new date/time (chair only,
+// mirroring the backend)
+const canEditStartDate = computed(() => isChair.value && !isApproved.value && isPlanned.value)
 
 // Display status: an approved protocol wins over the workflow status
 const statusLabel = computed(() => {
@@ -629,6 +639,7 @@ async function load(silent = false) {
 		syncProtocolState()
 		syncResolutionState()
 		locationDraft.value = d.meeting.location ?? ''
+		syncStartDrafts()
 	} catch (e) {
 		if (!silent) {
 			error.value = errorMessage(e)
@@ -714,6 +725,47 @@ async function saveLocation() {
 
 function cancelLocationEdit() {
 	locationDraft.value = details.value?.meeting.location ?? ''
+}
+
+// Fill the Beginn picker drafts from the meeting's start date. The start
+// date is a user-entered wall time stored naively (the API tags it
+// +00:00), so its UTC components are the entered wall time. The pickers
+// work in the browser timezone, so the drafts are built from local
+// components to display the wall time as-is (same trick as the create
+// dialog).
+function syncStartDrafts() {
+	const raw = details.value?.meeting.startDate
+	const parsed = raw ? new Date(raw) : null
+	if (!parsed || Number.isNaN(parsed.getTime())) {
+		startDateDraft.value = null
+		startTimeDraft.value = null
+		return
+	}
+	startDateDraft.value = new Date(parsed.getUTCFullYear(), parsed.getUTCMonth(), parsed.getUTCDate())
+	startTimeDraft.value = new Date(1970, 0, 1, parsed.getUTCHours(), parsed.getUTCMinutes())
+}
+
+// Save the Beginn when a picker value changes. Reloading afterwards
+// refreshes the regenerated title and re-enables "Tagesordnung
+// verschicken" when the date moved.
+async function saveStartDate() {
+	if (busy.value !== null || !startDateDraft.value || !startTimeDraft.value || !details.value) {
+		return
+	}
+	const next = toApiDateTime(startDateDraft.value, startTimeDraft.value)
+	// compare wall times: the stored naive time is tagged +00:00, so its
+	// UTC components formatted back equal the entered wall time
+	const current = details.value.meeting.startDate
+	if (current) {
+		const c = new Date(current)
+		const pad = (n: number) => String(n).padStart(2, '0')
+		const currentWall = `${c.getUTCFullYear()}-${pad(c.getUTCMonth() + 1)}-${pad(c.getUTCDate())}`
+			+ ` ${pad(c.getUTCHours())}:${pad(c.getUTCMinutes())}:${pad(c.getUTCSeconds())}`
+		if (currentWall === next) {
+			return
+		}
+	}
+	await runAction('startDate', () => setMeetingStartDate(meetingId(), next))
 }
 
 async function onChairChange(event: Event) {
@@ -883,7 +935,27 @@ watch(() => route.params.id, async () => {
 				<dl class="fields">
 					<dt>Beginn</dt>
 					<dd>
+						<div v-if="canEditStartDate" class="start-date-edit">
+							<NcDateTimePicker
+								v-model="startDateDraft"
+								type="date"
+								aria-label="Datum"
+								:disabled="busy !== null"
+								append-to-body
+								placeholder="Datum wählen"
+								@update:model-value="saveStartDate" />
+							<NcDateTimePicker
+								v-model="startTimeDraft"
+								type="time"
+								aria-label="Uhrzeit"
+								:disabled="busy !== null"
+								:minute-step="5"
+								append-to-body
+								placeholder="Uhrzeit wählen"
+								@update:model-value="saveStartDate" />
+						</div>
 						<NcDateTime
+							v-else
 							:timestamp="new Date(details.meeting.startDate)"
 							:relative-time="false"
 							:format="dateTimeFormat" />
@@ -1439,6 +1511,22 @@ watch(() => route.params.id, async () => {
 
 .location-input {
 	width: 280px;
+	max-width: 100%;
+}
+
+/* Beginn date/time pickers in the header (planned meetings) */
+.start-date-edit {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.start-date-edit :deep(.dp__main) {
+	width: auto;
+}
+
+.start-date-edit :deep(.dp__input_wrap) {
+	width: 160px;
 	max-width: 100%;
 }
 

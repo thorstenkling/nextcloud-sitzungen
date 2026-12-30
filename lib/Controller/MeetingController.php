@@ -231,6 +231,31 @@ class MeetingController extends ApiController {
 	}
 
 	/**
+	 * Move the start date/time (Beginn) of a meeting (chair only, planned
+	 * meetings only). The title is regenerated from the new date.
+	 *
+	 * @param int $id
+	 * @param string $startDate ISO 8601 datetime (wall time, as entered)
+	 * @return DataResponse<Http::STATUS_OK, \OCA\Sitzungen\Db\Meeting, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN|Http::STATUS_CONFLICT, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function setStartDate(int $id, string $startDate): DataResponse {
+		try {
+			$meeting = $this->meetingService->setStartDate($id, $startDate);
+			return new DataResponse($meeting);
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Sitzung nicht gefunden'], Http::STATUS_NOT_FOUND);
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (\InvalidArgumentException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		} catch (ConflictException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_CONFLICT);
+		}
+	}
+
+	/**
 	 * Set the chair (Leitung) of a meeting (chair only). The new chair
 	 * must be a member of the configured chair group.
 	 *

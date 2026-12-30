@@ -18,6 +18,7 @@ return [
 		['name' => 'meeting#end', 'url' => '/api/v1/meetings/{id}/end', 'verb' => 'POST'],
 		['name' => 'meeting#setMinuteTaker', 'url' => '/api/v1/meetings/{id}/minute-taker', 'verb' => 'PUT'],
 		['name' => 'meeting#setLocation', 'url' => '/api/v1/meetings/{id}/location', 'verb' => 'PUT'],
+		['name' => 'meeting#setStartDate', 'url' => '/api/v1/meetings/{id}/start-date', 'verb' => 'PUT'],
 		['name' => 'meeting#setChair', 'url' => '/api/v1/meetings/{id}/chair', 'verb' => 'PUT'],
 		['name' => 'agenda_item#reorder', 'url' => '/api/v1/meetings/{id}/agenda-items/order', 'verb' => 'PUT'],
 		['name' => 'user#me', 'url' => '/api/v1/users/me', 'verb' => 'GET'],

@@ -12,13 +12,13 @@ use OCA\Sitzungen\Db\AuditLogMapper;
 use OCA\Sitzungen\Db\Meeting;
 use OCA\Sitzungen\Db\MeetingMapper;
 use OCA\Sitzungen\Db\MeetingTypeMapper;
+use OCA\Sitzungen\Db\ParticipantMapper;
+use OCA\Sitzungen\Db\ProtocolEntry;
+use OCA\Sitzungen\Db\ProtocolEntryMapper;
 use OCA\Sitzungen\Db\ResolutionMapper;
 use OCA\Sitzungen\Db\TodoAssigneeMapper;
 use OCA\Sitzungen\Db\TodoMapper;
 use OCA\Sitzungen\Db\TypeItemMapper;
-use OCA\Sitzungen\Db\ParticipantMapper;
-use OCA\Sitzungen\Db\ProtocolEntry;
-use OCA\Sitzungen\Db\ProtocolEntryMapper;
 use OCA\Sitzungen\Exception\ConflictException;
 use OCA\Sitzungen\Exception\ForbiddenException;
 use OCP\AppFramework\Db\DoesNotExistException;
@@ -477,6 +477,79 @@ class MeetingService {
 			AuditLog::ENTITY_MEETING,
 			$id,
 			(string)json_encode(['location' => $meeting->getLocation()]),
+		);
+
+		return $meeting;
+	}
+
+	/**
+	 * Moves a meeting to a new start date/time (Beginn). Chair only, and
+	 * only while the meeting is still planned. The title is regenerated
+	 * from the new date and the type name (same scheme as on creation),
+	 * and the agenda is marked as changed so "Tagesordnung verschicken"
+	 * becomes available again when the agenda was already sent.
+	 *
+	 * @param string $startDate ISO 8601 datetime (wall time, as entered)
+	 *
+	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
+	 * @throws \InvalidArgumentException if the date string is invalid
+	 * @throws \OCA\Sitzungen\Exception\ConflictException if the meeting is not planned or approved
+	 * @throws \OCP\AppFramework\Db\DoesNotExistException
+	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
+	 * @throws \OCP\DB\Exception
+	 */
+	public function setStartDate(int $id, string $startDate): Meeting {
+		$userId = $this->roleService->requireChair();
+
+		$meeting = $this->meetingMapper->findById($id);
+		$this->requireNotApproved($meeting);
+		if ($meeting->getStatus() !== Meeting::STATUS_PLANNED) {
+			throw new ConflictException('Nur eine geplante Sitzung kann verschoben werden');
+		}
+
+		try {
+			if (trim($startDate) === '') {
+				throw new \InvalidArgumentException('Ungültiges Datum');
+			}
+			$start = new \DateTime($startDate);
+		} catch (\Exception) {
+			throw new \InvalidArgumentException('Ungültiges Datum');
+		}
+
+		$oldStart = $meeting->getStartDate()?->format('Y-m-d H:i');
+		$meeting->setStartDate($start);
+
+		// regenerate the title from the new date and the type name; when
+		// the type no longer exists the current title is kept
+		if ($meeting->getTypeId() !== null) {
+			try {
+				$type = $this->meetingTypeMapper->findById($meeting->getTypeId());
+				$title = $start->format('Ymd') . ' ' . $type->getName();
+				if (mb_strlen($title) <= 256) {
+					$meeting->setTitle($title);
+				}
+			} catch (DoesNotExistException) {
+				// keep the current title
+			}
+		}
+
+		$now = new \DateTime('now');
+		// moving the meeting changes the agenda basis: re-enable
+		// "Tagesordnung verschicken" when the agenda was already sent
+		$meeting->setAgendaChangedAt($now);
+		$meeting->setUpdatedAt($now);
+		$meeting = $this->meetingMapper->update($meeting);
+
+		$this->auditLogService->log(
+			$id,
+			$userId,
+			'start_date_set',
+			AuditLog::ENTITY_MEETING,
+			$id,
+			(string)json_encode([
+				'oldStartDate' => $oldStart,
+				'newStartDate' => $start->format('Y-m-d H:i'),
+			]),
 		);
 
 		return $meeting;
