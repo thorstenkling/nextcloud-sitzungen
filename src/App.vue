@@ -149,6 +149,8 @@ onMounted(() => {
 						:name="meeting.title"
 						:to="{ name: 'meeting', params: { id: meeting.id } }" />
 				</NcAppNavigationItem>
+				<!-- divider between the Sitzungen groups and Beschlüsse -->
+				<li class="app-navigation-divider" role="separator" />
 				<NcAppNavigationItem
 					name="Beschlüsse"
 					icon="icon-file-text"
@@ -231,6 +233,14 @@ onMounted(() => {
 </template>
 
 <style scoped>
+/* Divider line between the Sitzungen groups and the Beschlüsse entry */
+.app-navigation-divider {
+	height: 0;
+	margin: 6px 12px;
+	border-top: 1px solid var(--color-border-dark);
+	list-style: none;
+}
+
 /* The component hardcodes overflow-y: scroll on the navigation body, which
    forces a permanently visible scrollbar. Show it only when the content
    actually overflows. The two-class selector out-specifies the component rule. */
