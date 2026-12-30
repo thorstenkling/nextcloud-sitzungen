@@ -9,10 +9,11 @@ namespace OCA\Sitzungen\Service;
  * formatting tags and attributes. Disallowed tags are unwrapped (their
  * text content is kept), dangerous tags are dropped with their content.
  * Attributes are stripped except an allowlist per tag (a[href],
- * img[src,alt]); URL attributes are additionally checked against a scheme
- * allowlist to block javascript:/data: and similar. Plain text input
- * passes through with special characters escaped, so legacy plain text
- * entries remain valid.
+ * img[src,alt], span[style] restricted to validated text/background
+ * colors); URL
+ * attributes are additionally checked against a scheme allowlist to block
+ * javascript:/data: and similar. Plain text input passes through with
+ * special characters escaped, so legacy plain text entries remain valid.
  */
 class RichTextSanitizer {
 	/** Tags kept in the output. */
@@ -27,6 +28,7 @@ class RichTextSanitizer {
 	private const ALLOWED_ATTRIBUTES = [
 		'a' => ['href'],
 		'img' => ['src', 'alt'],
+		'span' => ['style'],
 		'td' => ['colspan', 'rowspan'],
 		'th' => ['colspan', 'rowspan', 'scope'],
 	];
@@ -111,6 +113,7 @@ class RichTextSanitizer {
 	private function sanitizeAttributes(\DOMElement $element, string $tag): void {
 		$allowed = self::ALLOWED_ATTRIBUTES[$tag] ?? [];
 		$remove = [];
+		$cleanedStyle = null;
 		foreach ($element->attributes as $attr) {
 			if (!$attr instanceof \DOMAttr) {
 				continue;
@@ -118,6 +121,17 @@ class RichTextSanitizer {
 			$name = strtolower($attr->nodeName);
 			if (!in_array($name, $allowed, true)) {
 				$remove[] = $attr->nodeName;
+				continue;
+			}
+			if ($name === 'style') {
+				// style is only allowlisted for span (text color); rebuild it
+				// from scratch keeping nothing but a validated color.
+				// Applied after the loop to avoid mutating the attribute
+				// map while iterating it.
+				$cleanedStyle = $this->sanitizeStyleValue($attr->nodeValue);
+				if ($cleanedStyle === null) {
+					$remove[] = $attr->nodeName;
+				}
 				continue;
 			}
 			if (($name === 'href' || $name === 'src') && !$this->isSafeUrl($attr->nodeValue)) {
@@ -133,6 +147,60 @@ class RichTextSanitizer {
 		foreach ($remove as $name) {
 			$element->removeAttribute($name);
 		}
+		if ($cleanedStyle !== null) {
+			$element->setAttribute('style', $cleanedStyle);
+		}
+	}
+
+	/**
+	 * Rebuilds a style attribute keeping only the "color" and
+	 * "background-color" declarations with validated values (hex,
+	 * rgb()/rgba() or a named color). Returns the cleaned declarations
+	 * string, or null when nothing valid remains. All other properties
+	 * (background-image, position, behavior/url tricks, ...) are dropped.
+	 */
+	private function sanitizeStyleValue(string $style): ?string {
+		$kept = [];
+		foreach (explode(';', $style) as $declaration) {
+			$parts = explode(':', $declaration, 2);
+			if (count($parts) !== 2) {
+				continue;
+			}
+			$property = strtolower(trim($parts[0]));
+			$value = trim($parts[1]);
+			if (!in_array($property, ['color', 'background-color'], true) || !$this->isValidColorValue($value)) {
+				continue;
+			}
+			$kept[$property] = $value;
+		}
+		if ($kept === []) {
+			return null;
+		}
+		$out = [];
+		foreach ($kept as $property => $value) {
+			$out[] = $property . ': ' . $value;
+		}
+		return implode('; ', $out);
+	}
+
+	/**
+	 * Validates a CSS color value: hex notation, rgb()/rgba() with numeric
+	 * channels, or a small set of named colors. Anything else (url(),
+	 * expression(), var() with external input, ...) is rejected.
+	 */
+	private function isValidColorValue(string $value): bool {
+		$lower = strtolower($value);
+		if (preg_match('/^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/', $lower) === 1) {
+			return true;
+		}
+		if (preg_match('/^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(?:,\s*(?:0|1|0?\.\d+)\s*)?\)$/', $lower) === 1) {
+			return true;
+		}
+		return in_array($lower, [
+			'black', 'white', 'red', 'green', 'blue', 'yellow', 'orange',
+			'purple', 'gray', 'grey', 'silver', 'maroon', 'navy', 'teal',
+			'olive', 'lime', 'aqua', 'fuchsia',
+		], true);
 	}
 
 	/**

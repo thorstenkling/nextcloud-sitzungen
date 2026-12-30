@@ -4,6 +4,7 @@ import { EditorContent, useEditor } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
 import Image from '@tiptap/extension-image'
 import { Table, TableRow, TableCell, TableHeader } from '@tiptap/extension-table'
+import { TextStyle, Color, BackgroundColor } from '@tiptap/extension-text-style'
 import { errorMessage } from '../api'
 
 // Images use a custom mouse-based drag (see imageDrag below) instead of
@@ -51,6 +52,9 @@ const editor = useEditor({
 			},
 		}),
 		CustomImage,
+		TextStyle,
+		Color,
+		BackgroundColor,
 		Table.configure({
 			resizable: false,
 		}),
@@ -68,6 +72,8 @@ const editor = useEditor({
 
 // Toolbar active states, refreshed on every editor transaction
 const active = reactive<Record<string, boolean>>({})
+// Currently active text color ('' = default/inherit)
+const currentColor = ref('')
 
 function refreshActive() {
 	const e = editor.value
@@ -88,6 +94,8 @@ function refreshActive() {
 	active.link = e.isActive('link')
 	active.table = e.isActive('table')
 	active.paragraph = e.isActive('paragraph')
+	currentColor.value = (e.getAttributes('textStyle').color as string | undefined) ?? ''
+	active.highlight = !!e.getAttributes('textStyle').backgroundColor
 }
 
 // Tracks whether a native HTML5 drag (e.g. dragging a text selection)
@@ -352,6 +360,46 @@ function clearFormatting() {
 	editor.value?.chain().focus().unsetAllMarks().clearNodes().run()
 }
 
+// Preset text colors offered in the color dropdown; chosen dark enough to
+// stay readable on the light editor background.
+const textColors: { value: string, label: string }[] = [
+	{ value: '#000000', label: 'Schwarz' },
+	{ value: '#666666', label: 'Grau' },
+	{ value: '#cc0000', label: 'Rot' },
+	{ value: '#e65100', label: 'Orange' },
+	{ value: '#2e7d32', label: 'Grün' },
+	{ value: '#1565c0', label: 'Blau' },
+	{ value: '#6a1b9a', label: 'Lila' },
+	{ value: '#00838f', label: 'Türkis' },
+]
+
+function setTextColor(color: string) {
+	// Clicking the already-active swatch removes the color again; the
+	// dropdown has no separate "default color" entry.
+	if (currentColor.value === color) {
+		editor.value?.chain().focus().unsetColor().run()
+	} else {
+		editor.value?.chain().focus().setColor(color).run()
+	}
+	openDropdown.value = null
+}
+
+// Text highlight is a simple toggle with a single fixed color (bright
+// yellow), no dropdown.
+const HIGHLIGHT_COLOR = '#ffff00'
+
+function toggleHighlight() {
+	const e = editor.value
+	if (!e) {
+		return
+	}
+	if (e.getAttributes('textStyle').backgroundColor) {
+		e.chain().focus().unsetBackgroundColor().run()
+	} else {
+		e.chain().focus().setBackgroundColor(HIGHLIGHT_COLOR).run()
+	}
+}
+
 // Material Design Icon paths (24x24 viewBox) for the toolbar buttons.
 const icons: Record<string, string> = {
 	bold: 'M15.6 10.79c.97-.67 1.65-1.77 1.65-2.79 0-2.26-1.75-4-4-4H7v14h7.04c2.09 0 3.71-1.7 3.71-3.79 0-1.52-.86-2.82-2.15-3.42zM10 6.5h3c.83 0 1.5.67 1.5 1.5s-.67 1.5-1.5 1.5h-3v-3zm3.5 9H10v-3h3.5c.83 0 1.5.67 1.5 1.5s-.67 1.5-1.5 1.5z',
@@ -614,6 +662,50 @@ function onPasteCapture(event: ClipboardEvent) {
 						viewBox="0 0 24 24"
 						fill="currentColor"
 						aria-hidden="true"><path :d="icons.strike" /></svg>
+				</button>
+				<!-- Text color dropdown -->
+				<div class="toolbar-dropdown">
+					<button
+						type="button"
+						class="toolbar-btn toolbar-color-btn"
+						:class="{ 'is-active': currentColor !== '' }"
+						title="Textfarbe"
+						@mousedown.prevent
+						@click="toggleDropdown('color')">
+						<span class="color-btn-inner">
+							<span class="color-btn-letter" :style="{ color: currentColor || undefined }">A</span>
+							<span class="color-btn-bar" :style="{ background: currentColor || 'var(--color-main-text)' }" />
+						</span>
+						<svg class="chevron"
+							width="12"
+							height="12"
+							viewBox="0 0 24 24"
+							fill="currentColor"
+							aria-hidden="true"><path :d="icons.chevronDown" /></svg>
+					</button>
+					<div v-if="openDropdown === 'color'" class="toolbar-dropdown-menu color-dropdown-menu">
+						<div class="color-swatches">
+							<button v-for="c in textColors"
+								:key="c.value"
+								type="button"
+								class="color-swatch"
+								:class="{ 'is-active': currentColor === c.value }"
+								:title="c.label"
+								:style="{ background: c.value }"
+								@mousedown.prevent
+								@click="setTextColor(c.value)" />
+						</div>
+					</div>
+				</div>
+				<!-- Text highlight toggle (fixed bright yellow) -->
+				<button
+					type="button"
+					class="toolbar-btn"
+					:class="{ 'is-active': active.highlight }"
+					title="Text markieren (gelb)"
+					@mousedown.prevent
+					@click="toggleHighlight">
+					<span class="highlight-btn-letter">A</span>
 				</button>
 				<div class="toolbar-separator" />
 				<!-- Lists dropdown -->
@@ -1052,9 +1144,11 @@ function onPasteCapture(event: ClipboardEvent) {
 }
 
 .toolbar-btn.is-active {
-	background: var(--color-primary);
-	border-color: var(--color-primary);
-	color: var(--color-primary-text);
+	/* light gray, visibly darker than the toolbar background
+	   (--color-background-dark) */
+	background: var(--color-background-darker);
+	border-color: transparent;
+	color: var(--color-main-text);
 }
 
 .toolbar-btn:disabled {
@@ -1066,6 +1160,62 @@ function onPasteCapture(event: ClipboardEvent) {
 .toolbar-btn .chevron {
 	opacity: 0.6;
 	margin-left: -2px;
+}
+
+/* Text color button: "A" with a bar in the current color below it */
+.color-btn-inner {
+	display: inline-flex;
+	flex-direction: column;
+	align-items: center;
+	line-height: 1;
+}
+
+.color-btn-letter {
+	font-weight: bold;
+	font-size: 14px;
+}
+
+.color-btn-bar {
+	width: 16px;
+	height: 3px;
+	margin-top: 2px;
+	border-radius: 1px;
+}
+
+/* Text highlight button: "A" on a bright yellow background */
+.highlight-btn-letter {
+	padding: 0 3px;
+	background: #ffff00;
+	color: #000000;
+	font-weight: bold;
+	font-size: 14px;
+	line-height: 1.2;
+	border-radius: 2px;
+}
+
+.color-dropdown-menu {
+	min-width: 180px;
+}
+
+.color-swatches {
+	display: grid;
+	grid-template-columns: repeat(4, 1fr);
+	gap: 6px;
+	padding: 6px 12px;
+}
+
+.color-swatch {
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: 1px solid var(--color-border-dark);
+	border-radius: var(--border-radius);
+	cursor: pointer;
+}
+
+.color-swatch.is-active {
+	outline: 2px solid var(--color-main-text);
+	outline-offset: 1px;
 }
 
 /* Vertical separator between toolbar button groups */
