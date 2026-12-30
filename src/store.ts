@@ -2,7 +2,7 @@ import { ref } from 'vue'
 import { errorMessage, fetchCurrentUser, fetchMeetings } from './api'
 import type { CurrentUser, Meeting } from './api'
 
-export type MeetingFilter = 'planned' | 'ended' | 'approved'
+export type MeetingFilter = 'planned' | 'active' | 'ended' | 'approved'
 
 // Shared meetings state: the sidebar (App.vue) and the list view both read
 // from here, so navigation groups and content list never diverge.
@@ -41,13 +41,16 @@ export async function loadMeetings(): Promise<void> {
 }
 
 // Assign each meeting to exactly one group: an approved protocol wins over
-// the ended state, and ended wins over planned/active.
+// the workflow status, then ended, then active, then planned.
 export function meetingGroup(m: Meeting): MeetingFilter {
 	if (m.protocolStatus === 'approved') {
 		return 'approved'
 	}
 	if (m.status === 'ended') {
 		return 'ended'
+	}
+	if (m.status === 'active') {
+		return 'active'
 	}
 	return 'planned'
 }

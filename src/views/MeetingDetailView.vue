@@ -79,6 +79,7 @@ const statusLabels: Record<string, string> = {
 
 const groupLabels: Record<string, string> = {
 	planned: 'Geplante Sitzungen',
+	active: 'Laufende Sitzungen',
 	ended: 'Beendete Sitzungen',
 	approved: 'Genehmigte Sitzungen',
 }

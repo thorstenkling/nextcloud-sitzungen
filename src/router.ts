@@ -11,6 +11,7 @@ export const router = createRouter({
 	routes: [
 		{ path: '/', redirect: { name: 'planned' } },
 		{ path: '/planned', name: 'planned', component: MeetingsView, meta: { filter: 'planned' } },
+		{ path: '/active', name: 'active', component: MeetingsView, meta: { filter: 'active' } },
 		{ path: '/ended', name: 'ended', component: MeetingsView, meta: { filter: 'ended' } },
 		{ path: '/approved', name: 'approved', component: MeetingsView, meta: { filter: 'approved' } },
 		{ path: '/meetings/:id', name: 'meeting', component: MeetingDetailView },

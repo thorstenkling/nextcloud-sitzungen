@@ -20,12 +20,14 @@ const filter = computed<MeetingFilter>(() => (route.meta.filter as MeetingFilter
 
 const titles: Record<MeetingFilter, string> = {
 	planned: 'Geplante Sitzungen',
+	active: 'Laufende Sitzungen',
 	ended: 'Beendete Sitzungen',
 	approved: 'Genehmigte Sitzungen',
 }
 
 const emptyTexts: Record<MeetingFilter, string> = {
 	planned: 'Keine geplanten Sitzungen.',
+	active: 'Keine laufenden Sitzungen.',
 	ended: 'Keine beendeten Sitzungen mit offenem Protokoll.',
 	approved: 'Keine genehmigten Sitzungen.',
 }

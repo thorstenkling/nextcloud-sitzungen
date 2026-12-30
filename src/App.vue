@@ -16,12 +16,14 @@ import { canManageTypes, filterMeetings, loadCurrentUser, loadMeetings, meetings
 
 const router = useRouter()
 
-// Collapsible state of the three group items (expanded by default)
+// Collapsible state of the four group items (expanded by default)
 const plannedOpen = ref(true)
+const activeOpen = ref(true)
 const endedOpen = ref(true)
 const approvedOpen = ref(true)
 
 const plannedMeetings = computed(() => filterMeetings(meetings.value, 'planned'))
+const activeMeetings = computed(() => filterMeetings(meetings.value, 'active'))
 const endedMeetings = computed(() => filterMeetings(meetings.value, 'ended'))
 const approvedMeetings = computed(() => filterMeetings(meetings.value, 'approved'))
 
@@ -119,6 +121,19 @@ onMounted(() => {
 					@update:open="plannedOpen = $event">
 					<NcAppNavigationItem
 						v-for="meeting in plannedMeetings"
+						:key="meeting.id"
+						:name="meeting.title"
+						:to="{ name: 'meeting', params: { id: meeting.id } }" />
+				</NcAppNavigationItem>
+				<NcAppNavigationItem
+					:open="activeOpen"
+					name="Laufende Sitzungen"
+					icon="icon-play"
+					:to="{ name: 'active' }"
+					:allow-collapse="activeMeetings.length > 0"
+					@update:open="activeOpen = $event">
+					<NcAppNavigationItem
+						v-for="meeting in activeMeetings"
 						:key="meeting.id"
 						:name="meeting.title"
 						:to="{ name: 'meeting', params: { id: meeting.id } }" />
