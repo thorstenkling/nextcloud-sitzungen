@@ -98,13 +98,15 @@ async function saveType(type: MeetingType) {
 	await runAction('typeUpdate', () => updateType(type.id, type.name, type.defaultLocation, type.defaultTime))
 }
 
-// Model value for the time picker: the API time ('HH:MM:SS') as a UTC-tied Date
+// Model value for the time picker: the API time ('HH:MM:SS') as a Date with
+// local components, so the picker (which works in the browser timezone)
+// displays the stored wall time as-is
 function typeTimeDate(type: MeetingType): Date | null {
 	if (!type.defaultTime) {
 		return null
 	}
 	const [hours, minutes] = type.defaultTime.split(':').map(Number)
-	return new Date(Date.UTC(1970, 0, 1, hours, minutes))
+	return new Date(1970, 0, 1, hours, minutes)
 }
 
 function toTimeString(value: Date | [Date, Date] | null): string | null {
@@ -113,7 +115,7 @@ function toTimeString(value: Date | [Date, Date] | null): string | null {
 		return null
 	}
 	const pad = (n: number) => String(n).padStart(2, '0')
-	return `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`
+	return `${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
 function onTypeTimeInput(type: MeetingType, value: Date | [Date, Date] | null) {

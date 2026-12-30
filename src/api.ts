@@ -328,17 +328,17 @@ export async function uploadProtocolEntryImage(entryId: number, file: File): Pro
 /**
  * Combine the date picker and time picker values into the API datetime format.
  *
- * Both pickers bind the selected wall-clock time as the Date's UTC components
- * (their value is "tied to UTC"; timezone conversion is up to the app), and the
- * backend stores naive wall time, so the UTC components are sent as-is.
+ * NcDateTimePicker binds the selected wall-clock time as the Date's LOCAL
+ * components (the picker works in the browser timezone), and the backend
+ * stores naive wall time, so the local components are sent as-is.
  *
  * @param date the picked date
  * @param time the picked time
  */
 export function toApiDateTime(date: Date, time: Date): string {
 	const pad = (n: number) => String(n).padStart(2, '0')
-	return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`
-		+ ` ${pad(time.getUTCHours())}:${pad(time.getUTCMinutes())}:${pad(time.getUTCSeconds())}`
+	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+		+ ` ${pad(time.getHours())}:${pad(time.getMinutes())}:${pad(time.getSeconds())}`
 }
 
 export async function fetchSettings(): Promise<Settings> {

@@ -44,15 +44,17 @@ const generatedName = computed(() => {
 	}
 	const pad = (n: number) => String(n).padStart(2, '0')
 	const d = newStartDate.value
-	return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())} ${selectedType.value.name}`
+	return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())} ${selectedType.value.name}`
 })
 
-// Pre-fill the time picker with the type's default time when a type is chosen
+// Pre-fill the time picker with the type's default time when a type is chosen.
+// The picker works in the browser timezone, so the Date is built from local
+// components to display the stored wall time as-is.
 watch(newTypeId, (id) => {
 	const type = meetingTypes.value.find((t) => t.id === id)
 	if (type?.defaultTime) {
 		const [hours, minutes] = type.defaultTime.split(':').map(Number)
-		newStartTime.value = new Date(Date.UTC(1970, 0, 1, hours, minutes))
+		newStartTime.value = new Date(1970, 0, 1, hours, minutes)
 	}
 })
 

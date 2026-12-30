@@ -3,14 +3,21 @@
 	  xsi:noNamespaceSchemaLocation="https://apps.nextcloud.com/schema/apps/info.xsd">
 	<id>sitzungen</id>
 	<name>Sitzungen</name>
-	<summary>Tool für die Vorstandsarbeit in Vereinen</summary>
-	<description>Dieses Tool unterstützt die Vorbereitung und Protokollierung von Vorstandssitzungen.</description>
+	<summary>Vorbereitung und Protokollierung von Vorstandssitzungen mit kollaborativer Tagesordnung, Protokollen und Beschlüssen</summary>
+	<description>Dieses Tool unterstützt die Vorbereitung und Protokollierung von Vorstandssitzungen.
+
+Die Tagesordnung mit allen TOPs kann kollaborativ erstellt und verschickt werden und wird automatisch in die Sitzung übernommen. Während der Sitzung wird für jeden TOP getrennt das Protokoll geschrieben.
+
+Beschlüsse werden getrennt erfasst und können später einfach wiedergefunden werden.
+
+Mit der Genehmigung eines Protokolls wird ein PDF erstellt zur dauerhaften Dokumentation.</description>
 	<version>2.7.0</version>
 	<licence>AGPL-3.0-or-later</licence>
 	<author mail="nextcloud-verein@kling.casa" homepage="">Thorsten Kling</author>
 	<namespace>Sitzungen</namespace>
 	<category>organization</category>
 	<bugs>https://github.com/thorstenkling/nextcloud-sitzungen/issues</bugs>
+	<homepage>https://github.com/thorstenkling/nextcloud-sitzungen</homepage>
 	<dependencies>
 		<nextcloud min-version="35" max-version="36"/>
 	</dependencies>
