@@ -219,6 +219,13 @@ class ProtocolPdfService {
 			. '.entry h1{font-size:1.5em;}'
 			. '.entry h4{font-size:10.87pt;font-weight:bold;}'
 			. '.image-note{color:#666;font-size:9pt;font-style:italic;}'
+			// tables in protocol entry content: collapsed borders, header
+			// row with light background, alternating row shading
+			. '.entry table{border-collapse:collapse;width:100%;margin:6pt 0;page-break-inside:auto;}'
+			. '.entry th,.entry td{border:0.75pt solid #999;padding:4pt 6pt;vertical-align:top;text-align:left;font-size:10pt;}'
+			. '.entry th{background:#e8e8e8;font-weight:bold;}'
+			. '.entry tr:nth-child(even) td{background:#f5f5f5;}'
+			. '.entry tr{page-break-inside:avoid;}'
 			. '</style></head><body>';
 
 		$html .= '<div id="page-header"><table><tr>'

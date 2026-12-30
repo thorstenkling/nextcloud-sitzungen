@@ -19,6 +19,7 @@
     "@nextcloud/vue": "^9.8.2",
     "@tiptap/extension-image": "^3.35.3",
     "@tiptap/extension-placeholder": "^3.35.3",
+    "@tiptap/extension-table": "^3.35.3",
     "@tiptap/pm": "^3.35.3",
     "@tiptap/starter-kit": "^3.35.3",
     "@tiptap/vue-3": "^3.35.3",

@@ -20,12 +20,15 @@ class RichTextSanitizer {
 		'b', 'strong', 'i', 'em', 'u', 's',
 		'ul', 'ol', 'li', 'br', 'p', 'div', 'span',
 		'h1', 'h2', 'h3', 'h4', 'a', 'img', 'blockquote', 'code', 'pre',
+		'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption',
 	];
 
 	/** Attributes kept per tag; everything else (event handlers, style, ...) is stripped. */
 	private const ALLOWED_ATTRIBUTES = [
 		'a' => ['href'],
 		'img' => ['src', 'alt'],
+		'td' => ['colspan', 'rowspan'],
+		'th' => ['colspan', 'rowspan', 'scope'],
 	];
 
 	/** URL schemes allowed in href/src; relative URLs (no scheme) are always allowed. */
@@ -120,10 +123,28 @@ class RichTextSanitizer {
 			if (($name === 'href' || $name === 'src') && !$this->isSafeUrl($attr->nodeValue)) {
 				$remove[] = $attr->nodeName;
 			}
+			if (($name === 'colspan' || $name === 'rowspan') && !$this->isValidSpan($attr->nodeValue)) {
+				$remove[] = $attr->nodeName;
+			}
+			if ($name === 'scope' && !in_array(strtolower($attr->nodeValue), ['row', 'col', 'rowgroup', 'colgroup'], true)) {
+				$remove[] = $attr->nodeName;
+			}
 		}
 		foreach ($remove as $name) {
 			$element->removeAttribute($name);
 		}
+	}
+
+	/**
+	 * Validates colspan/rowspan values: must be a positive integer (1-100).
+	 */
+	private function isValidSpan(string $value): bool {
+		$trimmed = trim($value);
+		if (preg_match('/^\d+$/', $trimmed) !== 1) {
+			return false;
+		}
+		$int = (int)$trimmed;
+		return $int >= 1 && $int <= 100;
 	}
 
 	/**

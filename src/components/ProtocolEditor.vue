@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue'
+import { onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { EditorContent, useEditor } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
 import Image from '@tiptap/extension-image'
+import { Table, TableRow, TableCell, TableHeader } from '@tiptap/extension-table'
 import { errorMessage, uploadProtocolEntryImage } from '../api'
 
 const props = defineProps<{
@@ -44,6 +45,12 @@ const editor = useEditor({
 			},
 		}),
 		Image,
+		Table.configure({
+			resizable: false,
+		}),
+		TableRow,
+		TableCell,
+		TableHeader,
 	],
 	onUpdate: () => {
 		emit('update:modelValue', editor.value?.getHTML() ?? '')
@@ -73,6 +80,7 @@ function refreshActive() {
 	active.blockquote = e.isActive('blockquote')
 	active.code = e.isActive('code')
 	active.link = e.isActive('link')
+	active.table = e.isActive('table')
 }
 
 watch(editor, (e) => {
@@ -98,6 +106,16 @@ watch(() => props.modelValue, (value) => {
 	e.commands.setContent(value)
 })
 
+onMounted(() => {
+	document.addEventListener('click', onDocumentClick)
+	document.addEventListener('keydown', onDocumentKeydown)
+})
+
+onUnmounted(() => {
+	document.removeEventListener('click', onDocumentClick)
+	document.removeEventListener('keydown', onDocumentKeydown)
+})
+
 function toggleLink() {
 	const e = editor.value
 	if (!e) {
@@ -115,6 +133,47 @@ function toggleLink() {
 
 const fileInput = ref<HTMLInputElement | null>(null)
 const uploading = ref(false)
+const tableMenuOpen = ref(false)
+
+// Right-click context menu state (shown when right-clicking inside a table)
+const contextMenuVisible = ref(false)
+const contextMenuX = ref(0)
+const contextMenuY = ref(0)
+
+function insertTable(rows: number, cols: number) {
+	editor.value?.chain().focus().insertTable({ rows, cols, withHeaderRow: true }).run()
+}
+
+// Close the table dropdown when clicking outside
+function onDocumentClick(event: MouseEvent) {
+	const target = event.target as HTMLElement
+	if (!target.closest('.toolbar-dropdown')) {
+		tableMenuOpen.value = false
+	}
+	if (!target.closest('.table-context-menu')) {
+		contextMenuVisible.value = false
+	}
+}
+
+function onDocumentKeydown(event: KeyboardEvent) {
+	if (event.key === 'Escape') {
+		contextMenuVisible.value = false
+		tableMenuOpen.value = false
+	}
+}
+
+// Right-click inside a table cell opens the table context menu at the
+// mouse position instead of the browser's default context menu.
+function onEditorContextMenu(event: MouseEvent) {
+	const e = editor.value
+	if (!e || !e.isActive('table')) {
+		return
+	}
+	event.preventDefault()
+	contextMenuX.value = event.clientX
+	contextMenuY.value = event.clientY
+	contextMenuVisible.value = true
+}
 
 function pickImage() {
 	fileInput.value?.click()
@@ -263,14 +322,189 @@ async function onImagePicked(event: Event) {
 					@click="pickImage">
 					{{ uploading ? 'Bild wird hochgeladen …' : 'Bild' }}
 				</button>
+				<!-- Table dropdown -->
+				<div class="toolbar-dropdown">
+					<button
+						type="button"
+						class="toolbar-btn"
+						:class="{ 'is-active': active.table }"
+						title="Tabelle"
+						@mousedown.prevent
+						@click="tableMenuOpen = !tableMenuOpen">
+						Tabelle ▾
+					</button>
+					<div v-if="tableMenuOpen" class="toolbar-dropdown-menu">
+						<template v-if="!active.table">
+							<button type="button"
+								class="dropdown-item"
+								@mousedown.prevent
+								@click="insertTable(3, 3); tableMenuOpen = false">
+								Tabelle einfügen (3×3)
+							</button>
+							<button type="button"
+								class="dropdown-item"
+								@mousedown.prevent
+								@click="insertTable(2, 2); tableMenuOpen = false">
+								Tabelle einfügen (2×2)
+							</button>
+							<button type="button"
+								class="dropdown-item"
+								@mousedown.prevent
+								@click="insertTable(4, 2); tableMenuOpen = false">
+								Tabelle einfügen (4×2)
+							</button>
+						</template>
+						<template v-else>
+							<button type="button"
+								class="dropdown-item"
+								@mousedown.prevent
+								@click="editor?.chain().focus().addColumnBefore().run(); tableMenuOpen = false">
+								Spalte links einfügen
+							</button>
+							<button type="button"
+								class="dropdown-item"
+								@mousedown.prevent
+								@click="editor?.chain().focus().addColumnAfter().run(); tableMenuOpen = false">
+								Spalte rechts einfügen
+							</button>
+							<button type="button"
+								class="dropdown-item"
+								@mousedown.prevent
+								@click="editor?.chain().focus().deleteColumn().run(); tableMenuOpen = false">
+								Spalte löschen
+							</button>
+							<div class="dropdown-divider" />
+							<button type="button"
+								class="dropdown-item"
+								@mousedown.prevent
+								@click="editor?.chain().focus().addRowBefore().run(); tableMenuOpen = false">
+								Zeile oben einfügen
+							</button>
+							<button type="button"
+								class="dropdown-item"
+								@mousedown.prevent
+								@click="editor?.chain().focus().addRowAfter().run(); tableMenuOpen = false">
+								Zeile unten einfügen
+							</button>
+							<button type="button"
+								class="dropdown-item"
+								@mousedown.prevent
+								@click="editor?.chain().focus().deleteRow().run(); tableMenuOpen = false">
+								Zeile löschen
+							</button>
+							<div class="dropdown-divider" />
+							<button type="button"
+								class="dropdown-item"
+								@mousedown.prevent
+								@click="editor?.chain().focus().toggleHeaderRow().run(); tableMenuOpen = false">
+								Kopfzeile umschalten
+							</button>
+							<button type="button"
+								class="dropdown-item"
+								@mousedown.prevent
+								@click="editor?.chain().focus().mergeCells().run(); tableMenuOpen = false">
+								Zellen verbinden
+							</button>
+							<button type="button"
+								class="dropdown-item"
+								@mousedown.prevent
+								@click="editor?.chain().focus().splitCell().run(); tableMenuOpen = false">
+								Zelle teilen
+							</button>
+							<div class="dropdown-divider" />
+							<button type="button"
+								class="dropdown-item dropdown-item-danger"
+								@mousedown.prevent
+								@click="editor?.chain().focus().deleteTable().run(); tableMenuOpen = false">
+								Tabelle löschen
+							</button>
+						</template>
+					</div>
+				</div>
 			</div>
-			<EditorContent :editor="editor" class="protocol-input" />
+			<EditorContent
+				:editor="editor"
+				class="protocol-input"
+				@contextmenu="onEditorContextMenu" />
 			<input
 				ref="fileInput"
 				type="file"
 				accept="image/*"
 				class="image-file-input"
 				@change="onImagePicked">
+
+			<!-- Right-click context menu for table operations (teleported to
+			     body so it is not clipped by overflow containers) -->
+			<Teleport to="body">
+				<div
+					v-if="contextMenuVisible"
+					class="table-context-menu"
+					:style="{ left: contextMenuX + 'px', top: contextMenuY + 'px' }">
+					<button type="button"
+						class="dropdown-item"
+						@mousedown.prevent
+						@click="editor?.chain().focus().addColumnBefore().run(); contextMenuVisible = false">
+						Spalte links einfügen
+					</button>
+					<button type="button"
+						class="dropdown-item"
+						@mousedown.prevent
+						@click="editor?.chain().focus().addColumnAfter().run(); contextMenuVisible = false">
+						Spalte rechts einfügen
+					</button>
+					<button type="button"
+						class="dropdown-item"
+						@mousedown.prevent
+						@click="editor?.chain().focus().deleteColumn().run(); contextMenuVisible = false">
+						Spalte löschen
+					</button>
+					<div class="dropdown-divider" />
+					<button type="button"
+						class="dropdown-item"
+						@mousedown.prevent
+						@click="editor?.chain().focus().addRowBefore().run(); contextMenuVisible = false">
+						Zeile oben einfügen
+					</button>
+					<button type="button"
+						class="dropdown-item"
+						@mousedown.prevent
+						@click="editor?.chain().focus().addRowAfter().run(); contextMenuVisible = false">
+						Zeile unten einfügen
+					</button>
+					<button type="button"
+						class="dropdown-item"
+						@mousedown.prevent
+						@click="editor?.chain().focus().deleteRow().run(); contextMenuVisible = false">
+						Zeile löschen
+					</button>
+					<div class="dropdown-divider" />
+					<button type="button"
+						class="dropdown-item"
+						@mousedown.prevent
+						@click="editor?.chain().focus().toggleHeaderRow().run(); contextMenuVisible = false">
+						Kopfzeile umschalten
+					</button>
+					<button type="button"
+						class="dropdown-item"
+						@mousedown.prevent
+						@click="editor?.chain().focus().mergeCells().run(); contextMenuVisible = false">
+						Zellen verbinden
+					</button>
+					<button type="button"
+						class="dropdown-item"
+						@mousedown.prevent
+						@click="editor?.chain().focus().splitCell().run(); contextMenuVisible = false">
+						Zelle teilen
+					</button>
+					<div class="dropdown-divider" />
+					<button type="button"
+						class="dropdown-item dropdown-item-danger"
+						@mousedown.prevent
+						@click="editor?.chain().focus().deleteTable().run(); contextMenuVisible = false">
+						Tabelle löschen
+					</button>
+				</div>
+			</Teleport>
 		</template>
 		<!-- eslint-disable-next-line vue/no-v-html -- the backend sanitizes stored HTML against a tag/attribute whitelist -->
 		<div v-else class="protocol-input protocol-readonly" v-html="modelValue" />
@@ -315,6 +549,57 @@ async function onImagePicked(event: Event) {
 .toolbar-btn:disabled {
 	opacity: 0.6;
 	cursor: default;
+}
+
+/* Dropdown menu for table operations */
+.toolbar-dropdown {
+	position: relative;
+	display: inline-block;
+}
+
+.toolbar-dropdown-menu {
+	position: absolute;
+	top: 100%;
+	left: 0;
+	z-index: 1000;
+	min-width: 200px;
+	margin-top: 2px;
+	padding: 4px 0;
+	background: var(--color-main-background);
+	border: 1px solid var(--color-border-dark);
+	border-radius: var(--border-radius-large);
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+
+.dropdown-item {
+	display: block;
+	width: 100%;
+	padding: 6px 12px;
+	border: none;
+	background: transparent;
+	color: var(--color-main-text);
+	font-size: 13px;
+	text-align: left;
+	cursor: pointer;
+}
+
+.dropdown-item:hover {
+	background: var(--color-background-hover);
+}
+
+.dropdown-item-danger {
+	color: var(--color-error);
+}
+
+.dropdown-item-danger:hover {
+	background: var(--color-error);
+	color: var(--color-primary-text);
+}
+
+.dropdown-divider {
+	height: 1px;
+	margin: 4px 0;
+	background: var(--color-border);
 }
 
 .image-file-input {
@@ -456,5 +741,59 @@ async function onImagePicked(event: Event) {
 .protocol-readonly :deep(img) {
 	max-width: 100%;
 	height: auto;
+}
+
+/* Table styles for both editing surface and read-only view.
+   Nextcloud core CSS resets table borders and padding, so they are
+   restored here. Mirrors the PDF output: collapsed borders, header
+   row with background, cell padding. */
+.protocol-input :deep(table),
+.protocol-readonly :deep(table) {
+	border-collapse: collapse;
+	width: 100%;
+	margin: 0.5em 0;
+	table-layout: fixed;
+}
+
+.protocol-input :deep(th),
+.protocol-input :deep(td),
+.protocol-readonly :deep(th),
+.protocol-readonly :deep(td) {
+	border: 1px solid var(--color-border-dark);
+	padding: 6px 10px;
+	vertical-align: top;
+	text-align: left;
+	position: relative;
+}
+
+.protocol-input :deep(th),
+.protocol-readonly :deep(th) {
+	background: var(--color-background-dark);
+	font-weight: bold;
+}
+
+.protocol-input :deep(tr:nth-child(even) td),
+.protocol-readonly :deep(tr:nth-child(even) td) {
+	background: var(--color-background-hover);
+}
+
+/* TipTap adds a selectedCell class on cell selection */
+.protocol-input :deep(.selectedCell) {
+	background: var(--color-primary-light);
+}
+</style>
+
+<!-- Non-scoped styles for the teleported context menu (scoped styles do
+     not reach content teleported to body) -->
+<style>
+.table-context-menu {
+	position: fixed;
+	z-index: 10000;
+	min-width: 200px;
+	padding: 4px 0;
+	background: var(--color-main-background);
+	border: 1px solid var(--color-border-dark);
+	border-radius: var(--border-radius-large);
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
 }
 </style>
