@@ -16,9 +16,9 @@ use OCP\Files\SimpleFS\ISimpleFolder;
 use OCP\IURLGenerator;
 
 /**
- * Stores and serves images uploaded for protocol entries. Files live in a
- * subfolder of the app data folder (outside the user-visible filesystem),
- * the metadata in oc_sitzungen_images.
+ * Stores and serves images uploaded for protocol entries and agenda item
+ * details. Files live in a subfolder of the app data folder (outside the
+ * user-visible filesystem), the metadata in oc_sitzungen_images.
  */
 class ImageService {
 	/** Upload size limit: 10 MiB */
@@ -47,15 +47,17 @@ class ImageService {
 
 	/**
 	 * Stores an uploaded image file and creates the DB row. The caller must
-	 * already have checked the permissions for the protocol entry.
+	 * already have checked the permissions for the owning entity. Exactly
+	 * one of $protocolEntryId / $agendaItemId must be given.
 	 *
 	 * @param array{name?: string, type?: string, tmp_name?: string, error?: int, size?: int} $file uploaded file info from IRequest::getUploadedFile()
 	 * @param string $userId uploader
-	 * @param int $protocolEntryId entry the image is attached to
+	 * @param ?int $protocolEntryId protocol entry the image is attached to (null when attaching to an agenda item)
+	 * @param ?int $agendaItemId agenda item the image is attached to (null when attaching to a protocol entry)
 	 * @return array{image: Image, url: string}
 	 * @throws \InvalidArgumentException on invalid/unsupported upload
 	 */
-	public function storeUpload(array $file, string $userId, int $protocolEntryId): array {
+	public function storeUpload(array $file, string $userId, ?int $protocolEntryId = null, ?int $agendaItemId = null): array {
 		if ((int)($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
 			throw new \InvalidArgumentException('Bild-Upload fehlgeschlagen');
 		}
@@ -85,6 +87,7 @@ class ImageService {
 		$image->setFileName($fileName);
 		$image->setUploadedBy($userId);
 		$image->setProtocolEntryId($protocolEntryId);
+		$image->setAgendaItemId($agendaItemId);
 		$image->setCreatedAt(new \DateTime('now'));
 		$image = $this->imageMapper->insert($image);
 
@@ -140,10 +143,21 @@ class ImageService {
 	}
 
 	/**
-	 * Deletes all images (files + rows) of all protocol entries of a meeting.
+	 * Deletes all images (files + rows) attached to an agenda item's details.
+	 */
+	public function deleteForAgendaItem(int $agendaItemId): void {
+		foreach ($this->imageMapper->findByAgendaItemId($agendaItemId) as $image) {
+			$this->deleteImage($image);
+		}
+	}
+
+	/**
+	 * Deletes all images (files + rows) of all protocol entries and agenda
+	 * item details of a meeting.
 	 */
 	public function deleteForMeeting(int $meetingId): void {
 		foreach ($this->agendaItemMapper->findByMeetingId($meetingId) as $item) {
+			$this->deleteForAgendaItem($item->getId());
 			foreach ($this->protocolEntryMapper->findByAgendaItemId($item->getId()) as $entry) {
 				$this->deleteForEntry($entry->getId());
 			}

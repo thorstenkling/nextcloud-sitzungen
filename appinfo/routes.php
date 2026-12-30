@@ -13,6 +13,7 @@ return [
 		['name' => 'agenda_item#create', 'url' => '/api/v1/meetings/{id}/agenda-items', 'verb' => 'POST'],
 		['name' => 'agenda_item#update', 'url' => '/api/v1/agenda-items/{id}', 'verb' => 'PUT'],
 		['name' => 'agenda_item#destroy', 'url' => '/api/v1/agenda-items/{id}', 'verb' => 'DELETE'],
+		['name' => 'agenda_item#uploadImage', 'url' => '/api/v1/agenda-items/{id}/images', 'verb' => 'POST'],
 		['name' => 'meeting#start', 'url' => '/api/v1/meetings/{id}/start', 'verb' => 'POST'],
 		['name' => 'meeting#end', 'url' => '/api/v1/meetings/{id}/end', 'verb' => 'POST'],
 		['name' => 'meeting#setMinuteTaker', 'url' => '/api/v1/meetings/{id}/minute-taker', 'verb' => 'PUT'],

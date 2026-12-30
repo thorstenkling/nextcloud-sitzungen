@@ -326,6 +326,21 @@ export async function uploadProtocolEntryImage(entryId: number, file: File): Pro
 }
 
 /**
+ * Upload an image attached to an agenda item's details (multipart field
+ * "image"). Returns the image id and the absolute URL of the image
+ * serving endpoint.
+ *
+ * @param itemId agenda item id the image is attached to
+ * @param file the image file from the file picker, drop or paste
+ */
+export async function uploadAgendaItemImage(itemId: number, file: File): Promise<UploadedImage> {
+	const form = new FormData()
+	form.append('image', file)
+	const { data } = await axios.post(apiUrl(`/agenda-items/${itemId}/images`), form)
+	return data
+}
+
+/**
  * Combine the date picker and time picker values into the API datetime format.
  *
  * NcDateTimePicker binds the selected wall-clock time as the Date's LOCAL

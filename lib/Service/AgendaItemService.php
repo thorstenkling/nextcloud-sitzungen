@@ -21,6 +21,7 @@ class AgendaItemService {
 		private MeetingMapper $meetingMapper,
 		private RoleService $roleService,
 		private RichTextSanitizer $richTextSanitizer,
+		private ImageService $imageService,
 	) {
 	}
 
@@ -126,6 +127,37 @@ class AgendaItemService {
 	}
 
 	/**
+	 * Uploads an image attached to an agenda item's details. Same
+	 * permissions as editing the item's details: the item's creator or the
+	 * chair, and the agenda must not be finalized or approved.
+	 *
+	 * @param array{name?: string, type?: string, tmp_name?: string, error?: int, size?: int} $file uploaded file info from IRequest::getUploadedFile()
+	 * @return array{image: \OCA\Sitzungen\Db\Image, url: string}
+	 * @throws ForbiddenException
+	 * @throws ConflictException if the meeting is approved or its agenda is finalized
+	 * @throws \InvalidArgumentException on invalid/unsupported upload
+	 * @throws \OCP\AppFramework\Db\DoesNotExistException
+	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
+	 * @throws \OCP\DB\Exception
+	 */
+	public function uploadImage(int $id, array $file): array {
+		$userId = $this->roleService->getCurrentUserId();
+		if ($userId === null) {
+			throw new ForbiddenException('Anmeldung erforderlich');
+		}
+
+		$item = $this->agendaItemMapper->findById($id);
+		$meeting = $this->meetingMapper->findById($item->getMeetingId());
+		$this->requireEditableAgenda($meeting);
+
+		if (!$this->roleService->isChair() && $item->getCreatedBy() !== $userId) {
+			throw new ForbiddenException('Nur der Ersteller des Punktes oder die Sitzungsleitung kann Bilder hochladen');
+		}
+
+		return $this->imageService->storeUpload($file, $userId, null, $item->getId());
+	}
+
+	/**
 	 * The item's creator can delete their own items, the chair can delete
 	 * any item.
 	 *
@@ -148,6 +180,7 @@ class AgendaItemService {
 			throw new ForbiddenException('Nur der Ersteller des Punktes oder die Sitzungsleitung kann diesen Punkt löschen');
 		}
 
+		$this->imageService->deleteForAgendaItem($item->getId());
 		$deleted = $this->agendaItemMapper->delete($item);
 		$this->touchAgendaChanged($meeting);
 

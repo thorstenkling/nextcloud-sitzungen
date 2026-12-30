@@ -34,6 +34,8 @@ import {
 	updateAgendaItemDetails,
 	updateProtocolEntry,
 	updateResolution,
+	uploadAgendaItemImage,
+	uploadProtocolEntryImage,
 } from '../api'
 import type { AgendaItem, ChairGroupUser, MemberGroupUser, MeetingDetails, Participant, ResolutionResult } from '../api'
 import ProtocolEditor from '../components/ProtocolEditor.vue'
@@ -1144,6 +1146,7 @@ watch(() => route.params.id, async () => {
 							<ProtocolEditor
 								:model-value="detailsHtml(item)"
 								:editable="canEditDetails(item)"
+								:upload-image="(file: File) => uploadAgendaItemImage(item.id, file)"
 								@update:model-value="onDetailsUpdate(item, $event)"
 								@save="onDetailsSave(item)"
 								@error="actionError = $event" />
@@ -1201,7 +1204,7 @@ watch(() => route.params.id, async () => {
 						<ProtocolEditor
 							:model-value="protocolDrafts[item.id] ?? ''"
 							:editable="canEditProtocol(item)"
-							:ensure-entry="() => ensureProtocolEntry(item)"
+							:upload-image="async (file: File) => uploadProtocolEntryImage(await ensureProtocolEntry(item), file)"
 							@update:model-value="onProtocolUpdate(item, $event)"
 							@save="onProtocolSave(item)"
 							@error="actionError = $event" />

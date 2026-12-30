@@ -95,6 +95,38 @@ class AgendaItemController extends ApiController {
 	}
 
 	/**
+	 * Upload an image attached to an agenda item's details (multipart form
+	 * field "image"; same permissions as editing the item's details)
+	 *
+	 * @param int $id agenda item id
+	 * @return DataResponse<Http::STATUS_CREATED, array{id: int, url: string}, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN|Http::STATUS_CONFLICT, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function uploadImage(int $id): DataResponse {
+		$file = $this->request->getUploadedFile('image');
+		if (empty($file)) {
+			return new DataResponse(['message' => 'Kein Bild hochgeladen (Multipart-Feld „image“)'], Http::STATUS_BAD_REQUEST);
+		}
+
+		try {
+			$result = $this->agendaItemService->uploadImage($id, $file);
+			return new DataResponse([
+				'id' => $result['image']->getId(),
+				'url' => $result['url'],
+			], Http::STATUS_CREATED);
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Tagesordnungspunkt nicht gefunden'], Http::STATUS_NOT_FOUND);
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (ConflictException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_CONFLICT);
+		} catch (\InvalidArgumentException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		}
+	}
+
+	/**
 	 * Reorder the agenda items of a meeting (drag & drop). Chair only.
 	 *
 	 * @param int $id meeting id

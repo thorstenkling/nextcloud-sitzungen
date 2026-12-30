@@ -1,10 +1,18 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { EditorContent, useEditor } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
 import Image from '@tiptap/extension-image'
 import { Table, TableRow, TableCell, TableHeader } from '@tiptap/extension-table'
-import { errorMessage, uploadProtocolEntryImage } from '../api'
+import { errorMessage } from '../api'
+
+// Images use a custom mouse-based drag (see imageDrag below) instead of
+// ProseMirror's native HTML5 node dragging, which is unreliable in this
+// environment. Setting draggable: false prevents the browser from starting
+// a native image drag that ProseMirror would not handle.
+const CustomImage = Image.extend({
+	draggable: false,
+})
 
 const props = defineProps<{
 	/** HTML content of the protocol entry */
@@ -12,14 +20,12 @@ const props = defineProps<{
 	/** false renders the read-only view instead of the editor */
 	editable: boolean
 	/**
-	 * Ensures a protocol entry exists on the server and returns its id.
-	 * Required before the first image upload: new entries are created
-	 * on demand because the upload endpoint needs an entry id.
-	 * Optional: without it the image toolbar button is hidden (used
-	 * when the editor edits something other than a protocol entry,
-	 * e.g. line item details).
+	 * Uploads an image file and returns its serving URL. Provided by the
+	 * parent, which knows what the edited content belongs to (protocol
+	 * entry, agenda item details, ...). Optional: without it the image
+	 * toolbar button is hidden and drop/paste of images is ignored.
 	 */
-	ensureEntry?(): Promise<number>
+	uploadImage?(file: File): Promise<{ id: number, url: string }>
 }>()
 
 const emit = defineEmits<{
@@ -44,7 +50,7 @@ const editor = useEditor({
 				openOnClick: false,
 			},
 		}),
-		Image,
+		CustomImage,
 		Table.configure({
 			resizable: false,
 		}),
@@ -83,12 +89,191 @@ function refreshActive() {
 	active.table = e.isActive('table')
 }
 
+// Tracks whether a native HTML5 drag (e.g. dragging a text selection)
+// originated inside the editor. OS file drags never fire dragstart on the
+// editor DOM, so this flag lets our file-drop handler distinguish internal
+// content drags from OS file drops.
+const isInternalDrag = ref(false)
+
+// Custom mouse-based image dragging. ProseMirror's native HTML5 node drag
+// is unreliable here, so images (CustomImage has draggable: false) are
+// moved via mouse events and a ProseMirror transaction instead.
+interface ImageDragState {
+	pos: number
+	src: string
+	startX: number
+	startY: number
+	active: boolean
+	currentX: number
+	currentY: number
+}
+
+const imageDrag = ref<ImageDragState | null>(null)
+
+// Screen coordinates of the drop indicator line shown while dragging an
+// image, mirroring ProseMirror's dropcursor for native drags.
+const dropIndicator = ref<{ left: number, top: number, height: number } | null>(null)
+
+/**
+ * Computes the drop indicator line position for the given mouse
+ * coordinates. Returns null when the cursor is outside the editor or
+ * over the image being dragged.
+ *
+ * @param {number} clientX - mouse X in viewport coordinates
+ * @param {number} clientY - mouse Y in viewport coordinates
+ * @param {number} dragFrom - document position of the dragged image
+ * @param {number} dragTo - end position of the dragged image
+ * @return {{ left: number, top: number, height: number } | null} indicator geometry
+ */
+function computeDropIndicator(clientX: number, clientY: number, dragFrom: number, dragTo: number): { left: number, top: number, height: number } | null {
+	const view = editor.value?.view
+	if (!view) {
+		return null
+	}
+	const drop = view.posAtCoords({ left: clientX, top: clientY })
+	if (!drop || (drop.pos >= dragFrom && drop.pos <= dragTo)) {
+		return null
+	}
+	const coords = view.coordsAtPos(drop.pos, 1)
+	return {
+		left: coords.left,
+		top: coords.top,
+		height: Math.max(coords.bottom - coords.top, 24),
+	}
+}
+
+/**
+ * Finds the document position of the image node whose DOM contains the given element.
+ *
+ * @param {HTMLElement} el - the element (e.g. the <img>) to locate
+ * @return {number | null} the document position, or null when not found
+ */
+function findImagePos(el: HTMLElement): number | null {
+	const view = editor.value?.view
+	if (!view) {
+		return null
+	}
+	let result: number | null = null
+	view.state.doc.descendants((node, pos) => {
+		if (result !== null) {
+			return false
+		}
+		if (node.type.name === 'image') {
+			const dom = view.nodeDOM(pos)
+			if (dom === el || (dom instanceof HTMLElement && dom.contains(el))) {
+				result = pos
+				return false
+			}
+		}
+		return true
+	})
+	return result
+}
+
+function onEditorMouseDown(event: MouseEvent) {
+	if (event.button !== 0 || !props.editable) {
+		return
+	}
+	const target = event.target as HTMLElement
+	if (target.tagName !== 'IMG') {
+		return
+	}
+	const pos = findImagePos(target)
+	if (pos === null) {
+		return
+	}
+	imageDrag.value = {
+		pos,
+		src: (target as HTMLImageElement).src,
+		startX: event.clientX,
+		startY: event.clientY,
+		active: false,
+		currentX: event.clientX,
+		currentY: event.clientY,
+	}
+}
+
+function onDocumentMouseMove(event: MouseEvent) {
+	const drag = imageDrag.value
+	if (!drag) {
+		return
+	}
+	drag.currentX = event.clientX
+	drag.currentY = event.clientY
+	if (!drag.active) {
+		const dx = event.clientX - drag.startX
+		const dy = event.clientY - drag.startY
+		if (Math.sqrt(dx * dx + dy * dy) < 5) {
+			return
+		}
+		drag.active = true
+		// Prevent text selection while dragging
+		document.getSelection()?.removeAllRanges()
+	}
+	// Update the drop indicator line position
+	const view = editor.value?.view
+	if (view) {
+		const node = view.state.doc.nodeAt(drag.pos)
+		dropIndicator.value = computeDropIndicator(
+			event.clientX,
+			event.clientY,
+			drag.pos,
+			drag.pos + (node?.nodeSize ?? 0),
+		)
+	}
+	// Capture phase: stop ProseMirror from processing mouse events during
+	// the drag (it would otherwise update the text selection).
+	event.preventDefault()
+	event.stopPropagation()
+}
+
+function onDocumentMouseUp(event: MouseEvent) {
+	const drag = imageDrag.value
+	imageDrag.value = null
+	dropIndicator.value = null
+	if (!drag?.active) {
+		return
+	}
+	// Capture phase: prevent ProseMirror from handling this mouseup.
+	event.preventDefault()
+	event.stopPropagation()
+	const view = editor.value?.view
+	if (!view) {
+		return
+	}
+	const drop = view.posAtCoords({ left: event.clientX, top: event.clientY })
+	if (!drop) {
+		return
+	}
+	const { state, dispatch } = view
+	const node = state.doc.nodeAt(drag.pos)
+	if (!node) {
+		return
+	}
+	const from = drag.pos
+	const to = from + node.nodeSize
+	// Ignore drops inside the image being moved
+	if (drop.pos >= from && drop.pos <= to) {
+		return
+	}
+	const tr = state.tr
+	tr.delete(from, to)
+	// Map the drop position through the deletion step
+	const insertPos = tr.mapping.map(drop.pos, -1)
+	tr.insert(insertPos, node)
+	dispatch(tr)
+}
+
 watch(editor, (e) => {
 	if (!e) {
 		return
 	}
 	e.on('transaction', refreshActive)
 	refreshActive()
+	e.view.dom.addEventListener('dragstart', () => {
+		isInternalDrag.value = true
+	}, true)
+	e.view.dom.addEventListener('mousedown', onEditorMouseDown, true)
 }, { immediate: true })
 
 watch(() => props.editable, (editable) => {
@@ -106,14 +291,24 @@ watch(() => props.modelValue, (value) => {
 	e.commands.setContent(value)
 })
 
+function onDocumentDragEnd() {
+	isInternalDrag.value = false
+}
+
 onMounted(() => {
 	document.addEventListener('click', onDocumentClick)
 	document.addEventListener('keydown', onDocumentKeydown)
+	document.addEventListener('dragend', onDocumentDragEnd, true)
+	document.addEventListener('mousemove', onDocumentMouseMove, true)
+	document.addEventListener('mouseup', onDocumentMouseUp, true)
 })
 
 onUnmounted(() => {
 	document.removeEventListener('click', onDocumentClick)
 	document.removeEventListener('keydown', onDocumentKeydown)
+	document.removeEventListener('dragend', onDocumentDragEnd, true)
+	document.removeEventListener('mousemove', onDocumentMouseMove, true)
+	document.removeEventListener('mouseup', onDocumentMouseUp, true)
 })
 
 function toggleLink() {
@@ -184,19 +379,151 @@ async function onImagePicked(event: Event) {
 	const file = input.files?.[0]
 	// reset so picking the same file again triggers another change event
 	input.value = ''
-	if (!file || !props.ensureEntry) {
+	if (!file) {
+		return
+	}
+	await uploadImages([file])
+}
+
+/**
+ * Extracts image files from a DataTransfer (drop or paste event).
+ * Returns an empty array when no image files are present.
+ *
+ * Uses `files` first (populated during drop), then falls back to
+ * `items` (also accessible during dragover on some browsers).
+ *
+ * @param {DataTransfer | null} dataTransfer - the DataTransfer from a drop or paste event
+ * @return {File[]} array of image files found in the data transfer
+ */
+function imageFilesFromDataTransfer(dataTransfer: DataTransfer | null): File[] {
+	if (!dataTransfer) {
+		return []
+	}
+	// Preferred: direct file list (populated during drop and paste)
+	if (dataTransfer.files.length > 0) {
+		return Array.from(dataTransfer.files).filter((file) => file.type.startsWith('image/'))
+	}
+	// Fallback: DataTransferItemList (accessible in more event phases)
+	const files: File[] = []
+	for (const item of Array.from(dataTransfer.items)) {
+		if (item.kind === 'file' && item.type.startsWith('image/')) {
+			const file = item.getAsFile()
+			if (file) {
+				files.push(file)
+			}
+		}
+	}
+	return files
+}
+
+/**
+ * Uploads image files via the parent-provided uploadImage callback and
+ * inserts them into the editor. When `pos` is given (drop), images are
+ * inserted at that document position; otherwise at the current cursor
+ * selection.
+ *
+ * @param {File[]} files - the image files to upload
+ * @param {number} [pos] - optional document position for insertion (used for drops)
+ */
+async function uploadImages(files: File[], pos?: number) {
+	if (!props.uploadImage || files.length === 0) {
 		return
 	}
 	uploading.value = true
 	try {
-		const entryId = await props.ensureEntry()
-		const image = await uploadProtocolEntryImage(entryId, file)
-		editor.value?.chain().focus().setImage({ src: image.url }).run()
+		for (const file of files) {
+			const image = await props.uploadImage(file)
+			const e = editor.value
+			if (!e) {
+				continue
+			}
+			if (pos !== undefined) {
+				e.chain().focus().setTextSelection(pos).setImage({ src: image.url }).run()
+			} else {
+				e.chain().focus().setImage({ src: image.url }).run()
+			}
+		}
 	} catch (e) {
 		emit('error', errorMessage(e))
 	} finally {
 		uploading.value = false
 	}
+}
+
+// Drag-over state for the drop overlay. A counter is used because
+// dragenter/dragleave fire for every element boundary crossed inside
+// the editor; the overlay is only hidden when the counter reaches zero.
+const dragDepth = ref(0)
+const dragActive = computed(() => dragDepth.value > 0 && !!props.uploadImage)
+
+function hasImageFiles(dataTransfer: DataTransfer | null): boolean {
+	// Internal node drags (moving an existing image) must not be treated
+	// as file drops — the browser includes "Files" in dataTransfer.types
+	// for native image drags because the <img> has a src URL.
+	if (isInternalDrag.value) {
+		return false
+	}
+	if (!dataTransfer) {
+		return false
+	}
+	return Array.from(dataTransfer.types).includes('Files')
+}
+
+function onDragEnter(event: DragEvent) {
+	if (!props.uploadImage || !hasImageFiles(event.dataTransfer)) {
+		return
+	}
+	event.preventDefault()
+	dragDepth.value++
+}
+
+function onDragOver(event: DragEvent) {
+	if (!props.uploadImage || !hasImageFiles(event.dataTransfer)) {
+		return
+	}
+	// required to allow the drop
+	event.preventDefault()
+	if (event.dataTransfer) {
+		event.dataTransfer.dropEffect = 'copy'
+	}
+}
+
+function onDragLeave() {
+	dragDepth.value = Math.max(0, dragDepth.value - 1)
+}
+
+// Capture-phase drop handler on the wrapper div. The .capture modifier
+// ensures this runs BEFORE ProseMirror's own drop handling, so we can
+// intercept image file drops and stop ProseMirror from processing them
+// (which would show its drop cursor but fail to insert OS files).
+function onDropCapture(event: DragEvent) {
+	dragDepth.value = 0
+	// Internal node drags (moving an existing image within the editor)
+	// must be handled by ProseMirror, not by our file upload handler.
+	if (isInternalDrag.value) {
+		return
+	}
+	const files = imageFilesFromDataTransfer(event.dataTransfer)
+	if (files.length === 0 || !props.uploadImage) {
+		return
+	}
+	event.preventDefault()
+	event.stopPropagation()
+	const pos = editor.value?.view.posAtCoords({ left: event.clientX, top: event.clientY })
+	uploadImages(files, pos?.pos)
+}
+
+// Capture-phase paste handler on the wrapper div. When the clipboard
+// contains image files (e.g. screenshots), upload and insert them at
+// the cursor instead of letting ProseMirror paste them as base64.
+function onPasteCapture(event: ClipboardEvent) {
+	const files = imageFilesFromDataTransfer(event.clipboardData)
+	if (files.length === 0 || !props.uploadImage) {
+		return
+	}
+	event.preventDefault()
+	event.stopPropagation()
+	uploadImages(files)
 }
 </script>
 
@@ -313,7 +640,7 @@ async function onImagePicked(event: Event) {
 					Link
 				</button>
 				<button
-					v-if="ensureEntry"
+					v-if="uploadImage"
 					type="button"
 					class="toolbar-btn"
 					title="Bild einfügen"
@@ -422,10 +749,24 @@ async function onImagePicked(event: Event) {
 					</div>
 				</div>
 			</div>
-			<EditorContent
-				:editor="editor"
-				class="protocol-input"
-				@contextmenu="onEditorContextMenu" />
+			<div
+				class="editor-drop-zone"
+				@dragenter="onDragEnter"
+				@dragover="onDragOver"
+				@dragleave="onDragLeave"
+				@drop.capture="onDropCapture"
+				@paste.capture="onPasteCapture">
+				<EditorContent
+					:editor="editor"
+					class="protocol-input"
+					@contextmenu="onEditorContextMenu" />
+				<!-- Drop overlay shown while dragging image files over the editor -->
+				<div v-if="dragActive" class="drop-overlay">
+					<div class="drop-overlay-content">
+						{{ uploading ? 'Bild wird hochgeladen …' : 'Bild hier ablegen' }}
+					</div>
+				</div>
+			</div>
 			<input
 				ref="fileInput"
 				type="file"
@@ -504,6 +845,26 @@ async function onImagePicked(event: Event) {
 						Tabelle löschen
 					</button>
 				</div>
+			</Teleport>
+
+			<!-- Floating image clone shown while custom-dragging an image -->
+			<Teleport to="body">
+				<img
+					v-if="imageDrag?.active"
+					:src="imageDrag.src"
+					class="image-drag-ghost"
+					:style="{ left: imageDrag.currentX + 'px', top: imageDrag.currentY + 'px' }"
+					alt=""
+					draggable="false">
+				<!-- Drop indicator line, mirroring ProseMirror's dropcursor -->
+				<div
+					v-if="dropIndicator"
+					class="image-drop-indicator"
+					:style="{
+						left: dropIndicator.left + 'px',
+						top: dropIndicator.top + 'px',
+						height: dropIndicator.height + 'px',
+					}" />
 			</Teleport>
 		</template>
 		<!-- eslint-disable-next-line vue/no-v-html -- the backend sanitizes stored HTML against a tag/attribute whitelist -->
@@ -606,6 +967,39 @@ async function onImagePicked(event: Event) {
 	display: none;
 }
 
+/* Wrapper around the editing surface that handles drag & drop of image
+   files and shows the drop overlay. */
+.editor-drop-zone {
+	position: relative;
+}
+
+.drop-overlay {
+	position: absolute;
+	inset: 0;
+	z-index: 10;
+	border: 2px dashed var(--color-primary);
+	border-radius: var(--border-radius-large);
+	pointer-events: none;
+	/* No background fill — the text and ProseMirror's drop cursor must
+	   stay visible so the user can see where the image will land. */
+}
+
+.drop-overlay-content {
+	position: absolute;
+	top: 4px;
+	left: 50%;
+	transform: translateX(-50%);
+	padding: 4px 12px;
+	background: var(--color-main-background);
+	border: 1px solid var(--color-primary);
+	border-radius: var(--border-radius-large);
+	color: var(--color-primary);
+	font-weight: bold;
+	font-size: 12px;
+	white-space: nowrap;
+	box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
+}
+
 /* bordered box around the TipTap editing surface */
 .protocol-input {
 	box-sizing: border-box;
@@ -641,6 +1035,21 @@ async function onImagePicked(event: Event) {
 .protocol-input :deep(img) {
 	max-width: 100%;
 	height: auto;
+	/* Visual affordance for the custom mouse-based image drag.
+	   Native HTML5 drag is disabled (CustomImage has draggable: false). */
+	cursor: grab;
+}
+
+.protocol-input :deep(img:active) {
+	cursor: grabbing;
+}
+
+/* Visual feedback when an image node is selected in the editor
+   (ProseMirror adds this class on node selection). */
+.protocol-input :deep(img.ProseMirror-selectednode) {
+	outline: 2px solid var(--color-primary);
+	outline-offset: 2px;
+	border-radius: 2px;
 }
 
 .protocol-input :deep(blockquote) {
@@ -795,5 +1204,32 @@ async function onImagePicked(event: Event) {
 	border: 1px solid var(--color-border-dark);
 	border-radius: var(--border-radius-large);
 	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+
+/* Floating image clone that follows the cursor during custom image drag.
+   Teleported to body, so styles must be non-scoped. */
+.image-drag-ghost {
+	position: fixed;
+	z-index: 10001;
+	max-width: 300px;
+	max-height: 200px;
+	opacity: 0.7;
+	pointer-events: none;
+	transform: translate(-50%, -50%);
+	border: 2px solid var(--color-primary);
+	border-radius: var(--border-radius-large);
+	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+}
+
+/* Vertical drop indicator line shown while custom-dragging an image.
+   Mirrors the appearance of ProseMirror's dropcursor extension. */
+.image-drop-indicator {
+	position: fixed;
+	z-index: 10001;
+	width: 3px;
+	background: var(--color-primary);
+	pointer-events: none;
+	border-radius: 2px;
+	transform: translateX(-50%);
 }
 </style>

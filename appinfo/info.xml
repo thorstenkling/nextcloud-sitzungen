@@ -11,7 +11,7 @@ Die Tagesordnung mit allen TOPs kann kollaborativ erstellt und verschickt werden
 Beschlüsse werden getrennt erfasst und können später einfach wiedergefunden werden.
 
 Mit der Genehmigung eines Protokolls wird ein PDF erstellt zur dauerhaften Dokumentation.</description>
-	<version>2.7.0</version>
+	<version>2.8.0</version>
 	<licence>AGPL-3.0-or-later</licence>
 	<author mail="nextcloud-verein@kling.casa" homepage="">Thorsten Kling</author>
 	<namespace>Sitzungen</namespace>
