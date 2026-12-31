@@ -539,10 +539,11 @@ function onDetailsSave(item: AgendaItem) {
 	}
 }
 
-// Meeting deletion: creator or chair, but never once the protocol is approved
+// Meeting deletion: creator or chair, only while the meeting is still
+// planned, and never once the protocol is approved
 const canDeleteMeeting = computed(() => {
 	const d = details.value
-	if (!d || d.meeting.protocolStatus === 'approved') {
+	if (!d || d.meeting.status !== 'planned' || d.meeting.protocolStatus === 'approved') {
 		return false
 	}
 	return isChair.value || d.meeting.createdBy === d.permissions.userId
@@ -588,6 +589,13 @@ async function approve() {
 }
 
 const deleteDialogOpen = ref(false)
+
+const endDialogOpen = ref(false)
+
+async function confirmEndMeeting() {
+	endDialogOpen.value = false
+	await runAction('end', () => endMeeting(meetingId()))
+}
 
 async function confirmDeleteMeeting() {
 	deleteDialogOpen.value = false
@@ -894,7 +902,7 @@ watch(() => route.params.id, async () => {
 						v-if="isChair && !isApproved && details.meeting.status === 'active'"
 						variant="primary"
 						:disabled="busy !== null"
-						@click="runAction('end', () => endMeeting(meetingId()))">
+						@click="endDialogOpen = true">
 						Sitzung beenden
 					</NcButton>
 					<NcButton
@@ -1351,6 +1359,17 @@ watch(() => route.params.id, async () => {
 						</div>
 					</div>
 				</template>
+
+				<div
+					v-if="isChair && !isApproved && details.meeting.status === 'active' && !rolesMissing"
+					class="end-meeting-bottom">
+					<NcButton
+						variant="primary"
+						:disabled="busy !== null"
+						@click="endDialogOpen = true">
+						Sitzung beenden
+					</NcButton>
+				</div>
 			</section>
 		</template>
 
@@ -1371,6 +1390,26 @@ watch(() => route.params.id, async () => {
 					</NcButton>
 					<NcButton variant="error" :disabled="busy !== null" @click="confirmDeleteMeeting">
 						Endgültig löschen
+					</NcButton>
+				</div>
+			</div>
+		</NcDialog>
+
+		<NcDialog
+			:open="endDialogOpen"
+			name="Sitzung beenden"
+			:close-on-click-outside="true"
+			@update:open="endDialogOpen = $event">
+			<div class="delete-dialog">
+				<p>
+					Möchten Sie die Sitzung „{{ details?.meeting.title }}“ wirklich beenden?
+				</p>
+				<div class="delete-dialog-actions">
+					<NcButton variant="secondary" @click="endDialogOpen = false">
+						Abbrechen
+					</NcButton>
+					<NcButton variant="primary" :disabled="busy !== null" @click="confirmEndMeeting">
+						Sitzung beenden
 					</NcButton>
 				</div>
 			</div>
@@ -1732,6 +1771,14 @@ watch(() => route.params.id, async () => {
 
 .finalize-block {
 	margin-top: 16px;
+}
+
+.end-meeting-bottom {
+	display: flex;
+	justify-content: flex-end;
+	margin-top: 24px;
+	padding-top: 16px;
+	border-top: 1px solid var(--color-border);
 }
 
 .attendance-table {
