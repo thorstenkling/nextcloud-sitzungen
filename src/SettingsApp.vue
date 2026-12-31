@@ -10,6 +10,7 @@ import {
 	errorMessage,
 	executeImport,
 	fetchSettings,
+	saveAgendaMail,
 	saveSettings,
 	validateImport,
 } from './api'
@@ -29,6 +30,11 @@ const memberGroup = ref('')
 const pdfFolder = ref('')
 const savingScalars = ref(false)
 
+// Agenda e-mail template (subject + body), saved via its own Speichern button
+const agendaMailSubject = ref('')
+const agendaMailBody = ref('')
+const savingAgendaMail = ref(false)
+
 async function load() {
 	loading.value = true
 	error.value = null
@@ -38,6 +44,8 @@ async function load() {
 		chairGroup.value = s.chairGroup
 		memberGroup.value = s.memberGroup
 		pdfFolder.value = s.pdfFolder
+		agendaMailSubject.value = s.agendaMailSubject
+		agendaMailBody.value = s.agendaMailBody
 	} catch (e) {
 		error.value = errorMessage(e)
 		settings.value = null
@@ -95,6 +103,20 @@ async function saveScalars() {
 		actionError.value = errorMessage(e)
 	} finally {
 		savingScalars.value = false
+	}
+}
+
+async function saveAgendaMailTemplate() {
+	actionError.value = null
+	notice.value = null
+	savingAgendaMail.value = true
+	try {
+		settings.value = await saveAgendaMail(agendaMailSubject.value, agendaMailBody.value)
+		notice.value = 'E-Mail-Vorlage gespeichert.'
+	} catch (e) {
+		actionError.value = errorMessage(e)
+	} finally {
+		savingAgendaMail.value = false
 	}
 }
 
@@ -290,6 +312,37 @@ onMounted(() => {
 					Die Sitzungstypen werden in der App unter „Einstellungen“ verwaltet.
 				</p>
 				<NcButton variant="primary" :disabled="savingScalars" @click="saveScalars">
+					Speichern
+				</NcButton>
+			</section>
+
+			<section class="settings-section">
+				<h2>E-Mail „Tagesordnung versenden“</h2>
+				<div class="field-row">
+					<label for="sitzungen-agenda-mail-subject">Betreff</label>
+					<input
+						id="sitzungen-agenda-mail-subject"
+						v-model="agendaMailSubject"
+						type="text"
+						maxlength="256"
+						class="mail-subject-input">
+				</div>
+				<div class="field-row field-row-top">
+					<label for="sitzungen-agenda-mail-body">Text</label>
+					<textarea
+						id="sitzungen-agenda-mail-body"
+						v-model="agendaMailBody"
+						rows="12"
+						class="mail-body-input" />
+				</div>
+				<p class="hint">
+					Verfügbare Platzhalter: <code>{name}</code> (Name des Empfängers),
+					<code>{sendername}</code> (Name der Person, die die Tagesordnung versendet hat),
+					<code>{title}</code> (Titel der Sitzung), <code>{date}</code> (Beginn mit Uhrzeit),
+					<code>{location}</code> (Ort), <code>{locationLine}</code> (Zeile „Ort: …“, entfällt
+					wenn kein Ort gesetzt ist), <code>{url}</code> (Link zur Sitzung).
+				</p>
+				<NcButton variant="primary" :disabled="savingAgendaMail" @click="saveAgendaMailTemplate">
 					Speichern
 				</NcButton>
 			</section>
@@ -519,6 +572,27 @@ onMounted(() => {
 .field-row .field-label {
 	font-weight: bold;
 	min-width: 260px;
+}
+
+.field-row-top {
+	align-items: flex-start;
+}
+
+.field-row-top label {
+	padding-top: 8px;
+}
+
+.mail-subject-input {
+	flex: 1;
+	max-width: 560px;
+}
+
+.mail-body-input {
+	flex: 1;
+	max-width: 560px;
+	font-family: monospace;
+	font-size: 13px;
+	resize: vertical;
 }
 
 .folder-picker {

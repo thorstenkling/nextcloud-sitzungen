@@ -51,6 +51,7 @@ class MeetingService {
 		private IMailer $mailer,
 		private IURLGenerator $urlGenerator,
 		private RichTextSanitizer $richTextSanitizer,
+		private SettingsService $settingsService,
 	) {
 	}
 
@@ -238,6 +239,10 @@ class MeetingService {
 		$meeting->setUpdatedAt($now);
 		$meeting = $this->meetingMapper->update($meeting);
 
+		$senderId = $this->roleService->getCurrentUserId();
+		$sender = $senderId !== null ? $this->userManager->get($senderId) : null;
+		$senderName = $sender?->getDisplayName() ?? '';
+
 		foreach ($this->roleService->getBoardMemberIds() as $memberId) {
 			try {
 				$notification = $this->notificationManager->createNotification();
@@ -251,7 +256,7 @@ class MeetingService {
 				// a single failing recipient must not block the others
 			}
 			try {
-				$this->sendAgendaEmail($memberId, $meeting);
+				$this->sendAgendaEmail($memberId, $meeting, $senderName);
 			} catch (\Exception) {
 				// a single failing recipient must not block the others
 			}
@@ -261,10 +266,13 @@ class MeetingService {
 	}
 
 	/**
-	 * Sends the agenda as plain-text e-mail to a board member.
+	 * Sends the agenda as plain-text e-mail to a board member, using the
+	 * configurable template (admin settings) with placeholders.
 	 * Users without an e-mail address are skipped silently.
+	 *
+	 * @param string $senderName display name of the person who sent the agenda
 	 */
-	private function sendAgendaEmail(string $userId, Meeting $meeting): void {
+	private function sendAgendaEmail(string $userId, Meeting $meeting, string $senderName): void {
 		$user = $this->userManager->get($userId);
 		if ($user === null) {
 			return;
@@ -274,28 +282,35 @@ class MeetingService {
 			return;
 		}
 
-		$lines = [
-			'Hallo ' . $user->getDisplayName() . ',',
-			'',
-			'die Tagesordnung der Sitzung „' . $meeting->getTitle() . '“ wurde versendet.',
-			'',
-			'Beginn: ' . $meeting->getStartDate()->format('d.m.Y H:i') . ' Uhr',
+		$location = trim((string)$meeting->getLocation());
+		$vars = [
+			'{name}' => $user->getDisplayName(),
+			'{sendername}' => $senderName,
+			'{title}' => $meeting->getTitle(),
+			'{date}' => $meeting->getStartDate()->format('d.m.Y H:i') . ' Uhr',
+			'{location}' => $location,
+			'{locationLine}' => $location !== '' ? 'Ort: ' . $location : '',
+			'{url}' => $this->urlGenerator->getAbsoluteURL(
+				'index.php/apps/sitzungen/#/meetings/' . $meeting->getId()
+			),
 		];
-		$location = $meeting->getLocation();
-		if ($location !== null && $location !== '') {
-			$lines[] = 'Ort: ' . $location;
+
+		// render line by line: a line that only held an empty
+		// {locationLine} placeholder is dropped entirely
+		$bodyLines = [];
+		foreach (explode("\n", $this->settingsService->getAgendaMailBody()) as $line) {
+			$hadLocationLine = str_contains($line, '{locationLine}');
+			$rendered = strtr($line, $vars);
+			if ($hadLocationLine && trim($rendered) === '') {
+				continue;
+			}
+			$bodyLines[] = $rendered;
 		}
-		$lines[] = '';
-		$lines[] = 'Sitzung öffnen: ' . $this->urlGenerator->getAbsoluteURL(
-			'index.php/apps/sitzungen/#/meetings/' . $meeting->getId()
-		);
-		$lines[] = '';
-		$lines[] = '— Diese E-Mail wurde automatisch vom Nextcloud-Modul „Sitzungen“ versendet.';
 
 		$message = $this->mailer->createMessage();
 		$message->setTo([$email => $user->getDisplayName()]);
-		$message->setSubject('Tagesordnung der Sitzung „' . $meeting->getTitle() . '“');
-		$message->setPlainBody(implode("\n", $lines));
+		$message->setSubject(strtr($this->settingsService->getAgendaMailSubject(), $vars));
+		$message->setPlainBody(implode("\n", $bodyLines));
 		$this->mailer->send($message);
 	}
 

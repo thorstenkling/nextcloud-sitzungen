@@ -54,6 +54,7 @@ return [
 		['name' => 'todo#destroy', 'url' => '/api/v1/todos/{id}', 'verb' => 'DELETE', 'requirements' => ['id' => '\d+']],
 		['name' => 'settings#index', 'url' => '/api/v1/settings', 'verb' => 'GET'],
 		['name' => 'settings#update', 'url' => '/api/v1/settings', 'verb' => 'PUT'],
+		['name' => 'settings#updateAgendaMail', 'url' => '/api/v1/settings/agenda-mail', 'verb' => 'PUT'],
 		['name' => 'settings#typeCreate', 'url' => '/api/v1/settings/types', 'verb' => 'POST'],
 		['name' => 'settings#typeUpdate', 'url' => '/api/v1/settings/types/{id}', 'verb' => 'PUT', 'requirements' => ['id' => '\d+']],
 		['name' => 'settings#typeDestroy', 'url' => '/api/v1/settings/types/{id}', 'verb' => 'DELETE', 'requirements' => ['id' => '\d+']],

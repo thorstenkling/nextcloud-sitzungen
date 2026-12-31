@@ -15,16 +15,26 @@ use OCP\IAppConfig;
 use OCP\IGroupManager;
 
 /**
- * Configuration of the app: board groups, PDF folder and meeting
- * types with their default agenda items and default location.
+ * Configuration of the app: board groups, PDF folder, agenda e-mail
+ * template and meeting types with their default agenda items and
+ * default location.
  *
  * Permission checks happen in the controllers: the scalar settings
- * (groups, PDF folder) are admin-only, the meeting type configuration
- * is additionally available to chair group members (in-app
- * "Einstellungen" page); the board-facing type list is gated via
- * RoleService.
+ * (groups, PDF folder, agenda e-mail) are admin-only, the meeting type
+ * configuration is additionally available to chair group members
+ * (in-app "Einstellungen" page); the board-facing type list is gated
+ * via RoleService.
  */
 class SettingsService {
+	public const CONFIG_AGENDA_MAIL_SUBJECT = 'agendaMailSubject';
+	public const CONFIG_AGENDA_MAIL_BODY = 'agendaMailBody';
+
+	public const DEFAULT_AGENDA_MAIL_SUBJECT = 'Tagesordnung der Sitzung „{title}“';
+	public const DEFAULT_AGENDA_MAIL_BODY = "Hallo {name},\n\ndie Tagesordnung der Sitzung „{title}“ wurde versendet.\n\nBeginn: {date}\n{locationLine}\n\nSitzung öffnen: {url}\n\n— Diese E-Mail wurde automatisch vom Nextcloud-Modul „Sitzungen“ versendet.";
+
+	/** Placeholders usable in the agenda mail subject and body */
+	public const AGENDA_MAIL_PLACEHOLDERS = ['name', 'sendername', 'title', 'date', 'location', 'locationLine', 'url'];
+
 	public function __construct(
 		private IAppConfig $appConfig,
 		private IGroupManager $groupManager,
@@ -46,8 +56,65 @@ class SettingsService {
 		return $folder !== '' ? trim($folder, '/') : ProtocolPdfService::FOLDER_NAME;
 	}
 
+	public function getAgendaMailSubject(): string {
+		$subject = trim($this->appConfig->getValueString(
+			Application::APP_ID,
+			self::CONFIG_AGENDA_MAIL_SUBJECT,
+			'',
+		));
+
+		return $subject !== '' ? $subject : self::DEFAULT_AGENDA_MAIL_SUBJECT;
+	}
+
+	public function getAgendaMailBody(): string {
+		$body = $this->appConfig->getValueString(
+			Application::APP_ID,
+			self::CONFIG_AGENDA_MAIL_BODY,
+			'',
+		);
+
+		return trim($body) !== '' ? $body : self::DEFAULT_AGENDA_MAIL_BODY;
+	}
+
 	/**
-	 * @return array{chairGroup: string, memberGroup: string, pdfFolder: string, groups: array<int, array{id: string, displayName: string}>, types: array<int, array<string, mixed>>}
+	 * Saves the agenda e-mail template (subject + plain-text body).
+	 * Admin-only, enforced in the controller.
+	 *
+	 * @return array<string, mixed> the full settings array
+	 * @throws \InvalidArgumentException
+	 * @throws \OCP\DB\Exception
+	 */
+	public function saveAgendaMail(string $subject, string $body): array {
+		$subject = trim($subject);
+		$body = trim($body);
+		if ($subject === '' || mb_strlen($subject) > 256) {
+			throw new \InvalidArgumentException('Ungültiger E-Mail-Betreff');
+		}
+		if ($body === '' || mb_strlen($body) > 8192) {
+			throw new \InvalidArgumentException('Ungültiger E-Mail-Text');
+		}
+		foreach ([$subject, $body] as $text) {
+			if (preg_match_all('/\{([a-zA-Z]+)\}/', $text, $matches) > 0) {
+				$unknown = array_diff(array_unique($matches[1]), self::AGENDA_MAIL_PLACEHOLDERS);
+				if ($unknown !== []) {
+					throw new \InvalidArgumentException(
+						'Unbekannte Platzhalter: '
+						. implode(', ', array_map(static fn (string $p): string => '{' . $p . '}', $unknown))
+						. '. Erlaubt sind: '
+						. implode(', ', array_map(static fn (string $p): string => '{' . $p . '}', self::AGENDA_MAIL_PLACEHOLDERS))
+					);
+				}
+			}
+		}
+
+		$this->appConfig->setValueString(Application::APP_ID, self::CONFIG_AGENDA_MAIL_SUBJECT, $subject);
+		$this->appConfig->setValueString(Application::APP_ID, self::CONFIG_AGENDA_MAIL_BODY, $body);
+
+		return $this->getSettings();
+	}
+
+	/**
+	 * @return array{chairGroup: string, memberGroup: string, pdfFolder: string, agendaMailSubject: string, agendaMailBody: string, groups: array<int, array{id: string, displayName: string}>, types: array<int, array<string, mixed>>}
 	 * @throws \OCP\DB\Exception
 	 */
 	public function getSettings(): array {
@@ -63,13 +130,15 @@ class SettingsService {
 			'chairGroup' => $this->roleService->getChairGroupId(),
 			'memberGroup' => $this->roleService->getMemberGroupId(),
 			'pdfFolder' => $this->getPdfFolder(),
+			'agendaMailSubject' => $this->getAgendaMailSubject(),
+			'agendaMailBody' => $this->getAgendaMailBody(),
 			'groups' => $groups,
 			'types' => $this->listTypes(),
 		];
 	}
 
 	/**
-	 * @return array{chairGroup: string, memberGroup: string, pdfFolder: string, groups: array<int, array{id: string, displayName: string}>, types: array<int, array<string, mixed>>}
+	 * @return array{chairGroup: string, memberGroup: string, pdfFolder: string, agendaMailSubject: string, agendaMailBody: string, groups: array<int, array{id: string, displayName: string}>, types: array<int, array<string, mixed>>}
 	 * @throws \InvalidArgumentException
 	 * @throws \OCP\DB\Exception
 	 */

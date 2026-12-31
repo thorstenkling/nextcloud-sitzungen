@@ -117,6 +117,8 @@ export interface Settings {
 	chairGroup: string
 	memberGroup: string
 	pdfFolder: string
+	agendaMailSubject: string
+	agendaMailBody: string
 	groups: SettingsGroup[]
 	types: MeetingType[]
 }
@@ -368,6 +370,11 @@ export async function fetchSettings(): Promise<Settings> {
 
 export async function saveSettings(chairGroup: string, memberGroup: string, pdfFolder: string): Promise<Settings> {
 	const { data } = await axios.put(apiUrl('/settings'), { chairGroup, memberGroup, pdfFolder })
+	return data
+}
+
+export async function saveAgendaMail(subject: string, body: string): Promise<Settings> {
+	const { data } = await axios.put(apiUrl('/settings/agenda-mail'), { subject, body })
 	return data
 }
 

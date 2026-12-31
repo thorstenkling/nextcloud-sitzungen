@@ -69,6 +69,22 @@ class SettingsController extends Controller {
 	}
 
 	/**
+	 * Save the agenda e-mail template (subject + plain-text body).
+	 * Admin-only, keeps the CSRF check like the other scalar update.
+	 *
+	 * @param string $subject
+	 * @param string $body
+	 * @return DataResponse<Http::STATUS_OK, array<string, mixed>, array{}>|DataResponse<Http::STATUS_BAD_REQUEST, array{message: string}, array{}>
+	 */
+	public function updateAgendaMail(string $subject, string $body): DataResponse {
+		try {
+			return new DataResponse($this->settingsService->saveAgendaMail($subject, $body));
+		} catch (\InvalidArgumentException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		}
+	}
+
+	/**
 	 * @param string $name
 	 * @param ?string $defaultLocation
 	 * @param ?string $defaultTime optional default start time ('HH:MM' or 'HH:MM:SS')
