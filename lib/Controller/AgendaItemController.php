@@ -90,7 +90,73 @@ class AgendaItemController extends ApiController {
 		} catch (ForbiddenException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
 		} catch (ConflictException $e) {
+			return new DataResponse([
+				'message' => $e->getMessage(),
+				'lock' => $this->agendaItemService->getDetailsLock($id),
+			], Http::STATUS_CONFLICT);
+		}
+	}
+
+	/**
+	 * Acquire (or renew) the details edit lock of an agenda item for the
+	 * current user. Same permissions as editing the details.
+	 *
+	 * @param int $id
+	 * @return DataResponse<Http::STATUS_OK, array<string, mixed>, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN|Http::STATUS_CONFLICT, array<string, mixed>, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function lockDetails(int $id): DataResponse {
+		try {
+			return new DataResponse($this->agendaItemService->acquireDetailsLock($id));
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Tagesordnungspunkt nicht gefunden'], Http::STATUS_NOT_FOUND);
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (ConflictException $e) {
+			return new DataResponse([
+				'message' => $e->getMessage(),
+				'lock' => $this->agendaItemService->getDetailsLock($id),
+			], Http::STATUS_CONFLICT);
+		}
+	}
+
+	/**
+	 * Force-acquire the details edit lock, overriding a lock held by
+	 * another user (they lose their unsaved changes). Same permissions as
+	 * editing the details.
+	 *
+	 * @param int $id
+	 * @return DataResponse<Http::STATUS_OK, array<string, mixed>, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_FORBIDDEN, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function forceLockDetails(int $id): DataResponse {
+		try {
+			return new DataResponse($this->agendaItemService->acquireDetailsLock($id, true));
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Tagesordnungspunkt nicht gefunden'], Http::STATUS_NOT_FOUND);
+		} catch (ForbiddenException $e) {
+			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (ConflictException $e) {
 			return new DataResponse(['message' => $e->getMessage()], Http::STATUS_CONFLICT);
+		}
+	}
+
+	/**
+	 * Release the current user's details edit lock of an agenda item.
+	 *
+	 * @param int $id
+	 * @return DataResponse<Http::STATUS_OK, array{}, array{}>|DataResponse<Http::STATUS_NOT_FOUND, array{message: string}, array{}>
+	 */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	public function unlockDetails(int $id): DataResponse {
+		try {
+			$this->agendaItemService->releaseDetailsLock($id);
+			return new DataResponse([]);
+		} catch (DoesNotExistException) {
+			return new DataResponse(['message' => 'Tagesordnungspunkt nicht gefunden'], Http::STATUS_NOT_FOUND);
 		}
 	}
 

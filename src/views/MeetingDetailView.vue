@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcDateTime from '@nextcloud/vue/components/NcDateTime'
@@ -11,6 +11,7 @@ import { generateUrl } from '@nextcloud/router'
 import {
 	addAgendaItem,
 	addParticipant,
+	acquireDetailsLock,
 	approveMeeting,
 	createProtocolEntry,
 	createResolution,
@@ -24,6 +25,9 @@ import {
 	fetchMemberGroupUsers,
 	fetchMeeting,
 	finalizeAgenda,
+	forceDetailsLock,
+	lockFromError,
+	releaseDetailsLock,
 	removeParticipant,
 	reorderAgendaItems,
 	sendAgenda,
@@ -40,7 +44,7 @@ import {
 	uploadAgendaItemImage,
 	uploadProtocolEntryImage,
 } from '../api'
-import type { AgendaItem, ChairGroupUser, MemberGroupUser, MeetingDetails, Participant, ResolutionResult } from '../api'
+import type { AgendaItem, ChairGroupUser, DetailsLock, MemberGroupUser, MeetingDetails, Participant, ResolutionResult } from '../api'
 import ProtocolEditor from '../components/ProtocolEditor.vue'
 import { loadMeetings, meetingGroup } from '../store'
 
@@ -113,6 +117,31 @@ const isPlanned = computed(() => details.value?.meeting.status === 'planned')
 // Once the protocol is approved the whole meeting is read-only
 const isApproved = computed(() => details.value?.meeting.protocolStatus === 'approved')
 
+// The Schriftführer (minute-taker) may edit TOP titles and details once
+// the meeting has started (active or ended), even after the agenda was
+// finalized; approved protocols stay read-only for everyone.
+const isMinuteTaker = computed(() => {
+	const d = details.value
+	return d !== null && d.meeting.minuteTaker === d.permissions.userId
+})
+const meetingStarted = computed(() => {
+	const status = details.value?.meeting.status
+	return status === 'active' || status === 'ended'
+})
+const minuteTakerEdit = computed(() => isMinuteTaker.value && meetingStarted.value && !isApproved.value)
+
+// The Vorsitzender (chair group) and the Schriftführer of the meeting
+// share several management permissions: resolutions, attendance,
+// finalizing the agenda and ending the meeting.
+const isChairOrMinuteTaker = computed(() => {
+	const d = details.value
+	if (d === null) {
+		return false
+	}
+	return d.permissions.isChair
+		|| (d.permissions.isBoardMember && d.meeting.minuteTaker === d.permissions.userId)
+})
+
 // While a meeting is running, attendance and agenda items stay hidden
 // until Leitung der Sitzung and Schriftführer are both set
 const rolesMissing = computed(() => {
@@ -170,6 +199,10 @@ const attendanceRows = computed(() => attendanceUsers.value.map((user) => ({
 // typing stops. Drafts are kept across background reloads so in-progress
 // text is never clobbered; entry ids/authors sync from the server.
 const protocolDrafts = ref<Record<number, string>>({})
+// Ids of items whose protocol draft was edited locally and not yet saved.
+// Only these drafts survive background reloads; untouched drafts follow
+// the server state (e.g. entries created by finalizing the agenda).
+const protocolDirty = new Set<number>()
 const protocolEntryIds = ref<Record<number, number>>({})
 const protocolEntryAuthors = ref<Record<number, string>>({})
 const protocolSaveTimers = new Map<number, ReturnType<typeof setTimeout>>()
@@ -181,7 +214,7 @@ function syncProtocolState() {
 			protocolEntryIds.value[item.id] = entry.id
 			protocolEntryAuthors.value[item.id] = entry.author
 		}
-		if (protocolDrafts.value[item.id] === undefined) {
+		if (protocolDrafts.value[item.id] === undefined || !protocolDirty.has(item.id)) {
 			protocolDrafts.value[item.id] = entry?.content ?? ''
 		}
 	}
@@ -216,6 +249,7 @@ async function saveProtocol(item: AgendaItem) {
 			delete protocolEntryIds.value[item.id]
 			delete protocolEntryAuthors.value[item.id]
 		}
+		protocolDirty.delete(item.id)
 		return
 	}
 	if (entryId !== undefined) {
@@ -225,12 +259,14 @@ async function saveProtocol(item: AgendaItem) {
 		protocolEntryIds.value[item.id] = entry.id
 		protocolEntryAuthors.value[item.id] = entry.author
 	}
+	protocolDirty.delete(item.id)
 	actionError.value = null
 }
 
 // Protocol editor events: typing updates the draft and restarts the
 // debounced save; leaving the editor saves pending changes immediately.
 function onProtocolUpdate(item: AgendaItem, html: string) {
+	protocolDirty.add(item.id)
 	protocolDrafts.value[item.id] = html
 	const pending = protocolSaveTimers.get(item.id)
 	if (pending !== undefined) {
@@ -466,32 +502,61 @@ function canDelete(item: AgendaItem): boolean {
 	if (agendaReadOnly.value || isApproved.value) {
 		return false
 	}
-	return isChair.value || item.createdBy === details.value?.permissions.userId
+	return isChairOrMinuteTaker.value || item.createdBy === details.value?.permissions.userId
+}
+
+// Title editing: like deletion, but the Schriftführer may also rename
+// TOPs in started meetings (minuteTakerEdit). Deletion is allowed for
+// the chair, the Schriftführer and the item's creator.
+function canEditTitle(item: AgendaItem): boolean {
+	if (isApproved.value) {
+		return false
+	}
+	if (minuteTakerEdit.value) {
+		return true
+	}
+	return canDelete(item)
 }
 
 // Line item details (rich text): shown/hidden per TOP via the eye
-// toggle. The details are part of the Tagesordnung, so once the
-// meeting has started (or the agenda is finalized/approved) all
-// details are hidden and the toggle becomes inoperable grayed out.
-// Drafts are kept across background reloads so in-progress text is
-// never clobbered; saves are debounced and happen on blur.
+// toggle. Drafts are kept across background reloads so in-progress
+// text is never clobbered; saves are debounced and happen on blur.
 const openDetails = ref<Record<number, boolean>>({})
 const detailsDrafts = ref<Record<number, string>>({})
 const detailsSaveTimers = new Map<number, ReturnType<typeof setTimeout>>()
 
-const detailsLocked = computed(() => !isPlanned.value || agendaReadOnly.value || isApproved.value)
+// Details are part of the Tagesordnung: once the meeting has started
+// (or the agenda is finalized/approved) they are hidden and the toggle
+// becomes inoperable — except for the Schriftführer, who may edit
+// titles and details in started meetings (minuteTakerEdit).
+const detailsLocked = computed(() => {
+	if (isApproved.value) {
+		return true
+	}
+	if (minuteTakerEdit.value) {
+		return false
+	}
+	return !isPlanned.value || agendaReadOnly.value
+})
 
 function detailsHtml(item: AgendaItem): string {
 	return detailsDrafts.value[item.id] ?? item.details ?? ''
 }
 
-// Same permission as title editing: the item's creator or the chair,
-// while the agenda is still editable.
-function canEditDetails(item: AgendaItem): boolean {
+// Details may be edited by any board member while the agenda is
+// editable (meeting preparation), regardless of who created the TOP.
+// In started meetings only the Schriftführer keeps access
+// (minuteTakerEdit keeps detailsLocked false for them).
+function canEditDetailsPermission(): boolean {
 	if (detailsLocked.value) {
 		return false
 	}
-	return isChair.value || item.createdBy === details.value?.permissions.userId
+	return details.value?.permissions.isBoardMember ?? false
+}
+
+// Editing is additionally blocked while another user holds the lock.
+function canEditDetails(item: AgendaItem): boolean {
+	return canEditDetailsPermission() && detailsLocks.value[item.id] === undefined
 }
 
 function toggleDetails(item: AgendaItem) {
@@ -499,8 +564,13 @@ function toggleDetails(item: AgendaItem) {
 		return
 	}
 	openDetails.value[item.id] = !openDetails.value[item.id]
-	if (openDetails.value[item.id] && detailsDrafts.value[item.id] === undefined) {
-		detailsDrafts.value[item.id] = item.details ?? ''
+	if (openDetails.value[item.id]) {
+		if (detailsDrafts.value[item.id] === undefined) {
+			detailsDrafts.value[item.id] = item.details ?? ''
+		}
+		void acquireLock(item)
+	} else {
+		releaseLock(item.id)
 	}
 }
 
@@ -515,7 +585,15 @@ async function saveDetails(item: AgendaItem) {
 		item.details = updated.details
 		actionError.value = null
 	} catch (e) {
-		actionError.value = errorMessage(e)
+		const lock = lockFromError(e)
+		if (lock !== null) {
+			// lock taken by another user (e.g. force-kicked): show the
+			// lock notice instead of a generic error
+			detailsLocks.value[item.id] = lock
+			ownDetailsLocks.delete(item.id)
+		} else {
+			actionError.value = errorMessage(e)
+		}
 	}
 }
 
@@ -536,6 +614,106 @@ function onDetailsSave(item: AgendaItem) {
 		clearTimeout(pending)
 		detailsSaveTimers.delete(item.id)
 		saveDetails(item)
+	}
+}
+
+// Finalizing copies the item details into protocol entries on the
+// server, so pending details saves must reach the server first.
+async function finalizeAgendaWithFlush() {
+	for (const [itemId, timer] of [...detailsSaveTimers.entries()]) {
+		clearTimeout(timer)
+		detailsSaveTimers.delete(itemId)
+		const item = items.value.find((i) => i.id === itemId)
+		if (item !== undefined) {
+			await saveDetails(item)
+		}
+	}
+	await runAction('finalize', () => finalizeAgenda(meetingId()))
+}
+
+// --- Details edit locks ---
+// Locks held by OTHER users, synced from the server and from 409
+// conflict responses. Own locks are tracked in ownDetailsLocks and
+// renewed by a heartbeat while the details editor is open.
+const detailsLocks = ref<Record<number, DetailsLock>>({})
+const ownDetailsLocks = new Set<number>()
+let detailsLockHeartbeat: ReturnType<typeof setInterval> | null = null
+
+function syncDetailsLockState() {
+	const userId = details.value?.permissions.userId
+	for (const item of items.value) {
+		const lock = item.detailsLock
+		if (lock !== undefined && lock !== null && lock.lockedBy !== userId) {
+			detailsLocks.value[item.id] = lock
+		} else {
+			delete detailsLocks.value[item.id]
+		}
+	}
+}
+
+async function acquireLock(item: AgendaItem) {
+	if (!canEditDetailsPermission()) {
+		return
+	}
+	try {
+		await acquireDetailsLock(item.id)
+		ownDetailsLocks.add(item.id)
+		delete detailsLocks.value[item.id]
+	} catch (e) {
+		const lock = lockFromError(e)
+		if (lock !== null) {
+			detailsLocks.value[item.id] = lock
+		} else {
+			actionError.value = errorMessage(e)
+		}
+	}
+}
+
+function releaseLock(itemId: number) {
+	if (ownDetailsLocks.has(itemId)) {
+		ownDetailsLocks.delete(itemId)
+		void releaseDetailsLock(itemId).catch(() => undefined)
+	}
+}
+
+function releaseAllLocks() {
+	for (const itemId of [...ownDetailsLocks]) {
+		releaseLock(itemId)
+	}
+}
+
+async function forceLock(item: AgendaItem) {
+	try {
+		await forceDetailsLock(item.id)
+		ownDetailsLocks.add(item.id)
+		delete detailsLocks.value[item.id]
+		// discard the stale local draft and reload so the editor shows
+		// the last saved server state
+		delete detailsDrafts.value[item.id]
+		await load(true)
+		if (openDetails.value[item.id] && detailsDrafts.value[item.id] === undefined) {
+			detailsDrafts.value[item.id] = items.value.find((i) => i.id === item.id)?.details ?? ''
+		}
+	} catch (e) {
+		actionError.value = errorMessage(e)
+	}
+}
+
+// Renews the own locks of all open details editors; a 409 means
+// another user force-took the lock.
+function renewLocks() {
+	for (const itemId of [...ownDetailsLocks]) {
+		if (!openDetails.value[itemId]) {
+			ownDetailsLocks.delete(itemId)
+			continue
+		}
+		void acquireDetailsLock(itemId).catch((e: unknown) => {
+			const lock = lockFromError(e)
+			if (lock !== null) {
+				ownDetailsLocks.delete(itemId)
+				detailsLocks.value[itemId] = lock
+			}
+		})
 	}
 }
 
@@ -654,6 +832,7 @@ async function load(silent = false) {
 		items.value = d.items
 		syncProtocolState()
 		syncResolutionState()
+		syncDetailsLockState()
 		locationDraft.value = d.meeting.location ?? ''
 		syncStartDrafts()
 	} catch (e) {
@@ -801,7 +980,7 @@ async function onMinuteTakerChange(event: Event) {
 }
 
 function armDrag(item: AgendaItem) {
-	if (isChair.value && !agendaReadOnly.value && !isApproved.value) {
+	if (isChairOrMinuteTaker.value && !agendaReadOnly.value && !isApproved.value) {
 		dragArmed.value = item.id
 	}
 }
@@ -852,10 +1031,20 @@ async function onDrop(event: DragEvent, index: number) {
 async function init() {
 	await load()
 	await Promise.all([loadChairGroupUsers(), loadMemberGroupUsers()])
+	// renew own details locks while editors are open (server TTL: 120s)
+	detailsLockHeartbeat = setInterval(renewLocks, 60000)
 }
 
 onMounted(init)
+onUnmounted(() => {
+	if (detailsLockHeartbeat !== null) {
+		clearInterval(detailsLockHeartbeat)
+		detailsLockHeartbeat = null
+	}
+	releaseAllLocks()
+})
 watch(() => route.params.id, async () => {
+	releaseAllLocks()
 	await load()
 })
 </script>
@@ -899,7 +1088,7 @@ watch(() => route.params.id, async () => {
 						Sitzung starten
 					</NcButton>
 					<NcButton
-						v-if="isChair && !isApproved && details.meeting.status === 'active'"
+						v-if="isChairOrMinuteTaker && !isApproved && details.meeting.status === 'active'"
 						variant="primary"
 						:disabled="busy !== null"
 						@click="endDialogOpen = true">
@@ -1114,7 +1303,7 @@ watch(() => route.params.id, async () => {
 												type="checkbox"
 												class="attendance-checkbox"
 												:checked="row.participant !== null"
-												:disabled="busy !== null || isApproved"
+												:disabled="busy !== null || isApproved || !isChairOrMinuteTaker"
 												:aria-label="`Anwesenheit von ${row.user.displayName}`"
 												@change="toggleAttendance(row.user)">
 											<NcDateTime
@@ -1143,7 +1332,7 @@ watch(() => route.params.id, async () => {
 							dragging: dragIndex === index,
 							'drag-over': overIndex === index && dragIndex !== null && dragIndex !== index,
 						}"
-						:draggable="isChair && !agendaReadOnly && !isApproved && dragArmed === item.id"
+						:draggable="isChairOrMinuteTaker && !agendaReadOnly && !isApproved && dragArmed === item.id"
 						@dragstart="onDragStart($event, index)"
 						@dragover="onDragOver($event, index)"
 						@drop="onDrop($event, index)"
@@ -1172,7 +1361,7 @@ watch(() => route.params.id, async () => {
 							</span>
 						</div>
 						<button
-							v-if="isChair && !agendaReadOnly && !isApproved"
+							v-if="isChairOrMinuteTaker && !agendaReadOnly && !isApproved"
 							type="button"
 							class="icon-btn drag-handle"
 							:title="`Tagesordnungspunkt ${index + 1} verschieben`"
@@ -1191,7 +1380,7 @@ watch(() => route.params.id, async () => {
 							</svg>
 						</button>
 						<button
-							v-if="canDelete(item)"
+							v-if="canEditTitle(item)"
 							type="button"
 							class="icon-btn edit-btn"
 							:title="`Tagesordnungspunkt ${index + 1} bearbeiten`"
@@ -1235,6 +1424,22 @@ watch(() => route.params.id, async () => {
 							</svg>
 						</button>
 						<div v-if="openDetails[item.id] && !detailsLocked" class="agenda-item-details">
+							<NcNoteCard v-if="detailsLocks[item.id]" type="warning" class="details-lock-notice">
+								<div class="details-lock-notice-content">
+									<span>
+										Diese Details werden gerade von <strong>{{ detailsLocks[item.id].lockedByDisplayName }}</strong>
+										bearbeitet. Sie können lesen, aber nicht bearbeiten.
+									</span>
+									<NcButton
+										v-if="canEditDetailsPermission()"
+										size="small"
+										variant="secondary"
+										:title="`${detailsLocks[item.id].lockedByDisplayName} verliert die ungespeicherten Änderungen`"
+										@click="forceLock(item)">
+										Bearbeitung übernehmen
+									</NcButton>
+								</div>
+							</NcNoteCard>
 							<ProtocolEditor
 								:model-value="detailsHtml(item)"
 								:editable="canEditDetails(item)"
@@ -1273,16 +1478,16 @@ watch(() => route.params.id, async () => {
 					</li>
 				</ul>
 
-				<template v-if="!isPlanned && !rolesMissing && (agendaReadOnly || (isChair && !isApproved))">
+				<template v-if="!isPlanned && !rolesMissing && (agendaReadOnly || (isChairOrMinuteTaker && !isApproved))">
 					<div class="detail-sub finalize-block">
 						<p v-if="agendaReadOnly" class="readonly-note">
 							Die Tagesordnung ist genehmigt.
 						</p>
 						<NcButton
-							v-else-if="isChair && !isApproved"
+							v-else-if="isChairOrMinuteTaker && !isApproved"
 							variant="primary"
 							:disabled="busy !== null"
-							@click="runAction('finalize', () => finalizeAgenda(meetingId()))">
+							@click="finalizeAgendaWithFlush">
 							Tagesordnung genehmigen
 						</NcButton>
 					</div>
@@ -1306,7 +1511,7 @@ watch(() => route.params.id, async () => {
 									type="checkbox"
 									class="resolution-checkbox"
 									:checked="resolutionChecked[item.id] ?? false"
-									:disabled="isApproved"
+									:disabled="isApproved || !isChairOrMinuteTaker"
 									@change="onResolutionToggle(item, $event)">
 								Beschluss fassen
 							</label>
@@ -1321,7 +1526,7 @@ watch(() => route.params.id, async () => {
 									maxlength="256"
 									placeholder="Titel des Beschlusses"
 									aria-label="Beschlusstitel"
-									:disabled="isApproved"
+									:disabled="isApproved || !isChairOrMinuteTaker"
 									@input="onResolutionInput(item)"
 									@blur="onResolutionBlur(item)">
 								<textarea
@@ -1330,14 +1535,14 @@ watch(() => route.params.id, async () => {
 									rows="3"
 									placeholder="Beschreibung des Beschlusses"
 									aria-label="Beschlussbeschreibung"
-									:disabled="isApproved"
+									:disabled="isApproved || !isChairOrMinuteTaker"
 									@input="onResolutionInput(item)"
 									@blur="onResolutionBlur(item)" />
 								<select
 									v-model="resolutionDraft(item).result"
 									class="resolution-select"
 									aria-label="Beschlussergebnis"
-									:disabled="isApproved"
+									:disabled="isApproved || !isChairOrMinuteTaker"
 									@change="onResolutionResultChange(item)">
 									<option value="" disabled>
 										– Ergebnis wählen –
@@ -1361,7 +1566,7 @@ watch(() => route.params.id, async () => {
 				</template>
 
 				<div
-					v-if="isChair && !isApproved && details.meeting.status === 'active' && !rolesMissing"
+					v-if="isChairOrMinuteTaker && !isApproved && details.meeting.status === 'active' && !rolesMissing"
 					class="end-meeting-bottom">
 					<NcButton
 						variant="primary"
@@ -1697,6 +1902,18 @@ watch(() => route.params.id, async () => {
 .agenda-item-details {
 	flex-basis: 100%;
 	margin: 6px 0 2px 32px;
+}
+
+.details-lock-notice {
+	margin-bottom: 8px;
+}
+
+.details-lock-notice-content {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	flex-wrap: wrap;
 }
 
 .details-btn.is-open {

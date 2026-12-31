@@ -17,6 +17,10 @@ use OCP\AppFramework\Db\Entity;
  * @method void setPosition(int $position)
  * @method string getCreatedBy()
  * @method void setCreatedBy(string $createdBy)
+ * @method ?string getDetailsLockedBy()
+ * @method void setDetailsLockedBy(?string $detailsLockedBy)
+ * @method ?\DateTime getDetailsLockedAt()
+ * @method void setDetailsLockedAt(?\DateTime $detailsLockedAt)
  * @method bool getFromTypeDefault()
  * @method void setFromTypeDefault(bool $fromTypeDefault)
  * @method \DateTime getCreatedAt()
@@ -40,6 +44,12 @@ class AgendaItem extends Entity implements \JsonSerializable {
 	/** @var ?string */
 	protected $createdBy = null;
 
+	/** @var ?string user id holding the details edit lock */
+	protected $detailsLockedBy = null;
+
+	/** @var ?\DateTime when the details edit lock was last renewed */
+	protected $detailsLockedAt = null;
+
 	/** @var ?bool */
 	protected $fromTypeDefault = null;
 
@@ -55,6 +65,8 @@ class AgendaItem extends Entity implements \JsonSerializable {
 		$this->addType('details', 'string');
 		$this->addType('position', 'int');
 		$this->addType('createdBy', 'string');
+		$this->addType('detailsLockedBy', 'string');
+		$this->addType('detailsLockedAt', 'datetime');
 		$this->addType('fromTypeDefault', 'bool');
 		$this->addType('createdAt', 'datetime');
 		$this->addType('updatedAt', 'datetime');

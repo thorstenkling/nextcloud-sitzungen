@@ -52,6 +52,7 @@ class MeetingService {
 		private IURLGenerator $urlGenerator,
 		private RichTextSanitizer $richTextSanitizer,
 		private SettingsService $settingsService,
+		private AgendaItemService $agendaItemService,
 	) {
 	}
 
@@ -191,6 +192,7 @@ class MeetingService {
 					'protocolEntries' => $this->protocolEntryMapper->findByAgendaItemId($item->getId()),
 					'resolution' => $this->resolutionMapper->findByAgendaItemId($item->getId()),
 					'createdByDisplayName' => $creator?->getDisplayName() ?? $item->getCreatedBy(),
+					'detailsLock' => $this->agendaItemService->getDetailsLock($item->getId()),
 				],
 			);
 		}
@@ -217,6 +219,24 @@ class MeetingService {
 		if ($meeting->getProtocolStatus() === Meeting::PROTOCOL_STATUS_APPROVED) {
 			throw new ConflictException('Eine genehmigte Sitzung ist schreibgeschützt');
 		}
+	}
+
+	/**
+	 * Finalizing the agenda and ending a meeting may be performed by the
+	 * Vorsitzender (chair group) or the Schriftführer of the meeting.
+	 *
+	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
+	 */
+	private function requireChairOrMinuteTaker(Meeting $meeting): string {
+		$userId = $this->roleService->getCurrentUserId();
+		if ($userId === null) {
+			throw new ForbiddenException('Anmeldung erforderlich');
+		}
+		if (!$this->roleService->isChair()
+			&& !($this->roleService->isBoardMember() && $meeting->getMinuteTaker() === $userId)) {
+			throw new ForbiddenException('Nur die Sitzungsleitung oder der Schriftführer kann diese Aktion ausführen');
+		}
+		return $userId;
 	}
 
 	/**
@@ -325,9 +345,8 @@ class MeetingService {
 	 * @throws \OCP\DB\Exception
 	 */
 	public function finalizeAgenda(int $id): Meeting {
-		$userId = $this->roleService->requireChair();
-
 		$meeting = $this->meetingMapper->findById($id);
+		$userId = $this->requireChairOrMinuteTaker($meeting);
 		$this->requireNotApproved($meeting);
 		$meeting->setAgendaFinalized(true);
 		$meeting->setUpdatedAt(new \DateTime('now'));
@@ -402,9 +421,8 @@ class MeetingService {
 	 * @throws \OCP\DB\Exception
 	 */
 	public function endMeeting(int $id): Meeting {
-		$userId = $this->roleService->requireChair();
-
 		$meeting = $this->meetingMapper->findById($id);
+		$userId = $this->requireChairOrMinuteTaker($meeting);
 		if ($meeting->getStatus() !== Meeting::STATUS_ACTIVE) {
 			throw new ConflictException('Nur eine laufende Sitzung kann beendet werden');
 		}

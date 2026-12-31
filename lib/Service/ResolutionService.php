@@ -11,6 +11,7 @@ use OCA\Sitzungen\Db\MeetingMapper;
 use OCA\Sitzungen\Db\Resolution;
 use OCA\Sitzungen\Db\ResolutionMapper;
 use OCA\Sitzungen\Exception\ConflictException;
+use OCA\Sitzungen\Exception\ForbiddenException;
 use OCP\AppFramework\Db\DoesNotExistException;
 
 /**
@@ -28,7 +29,7 @@ class ResolutionService {
 	}
 
 	/**
-	 * Adds a resolution to an agenda item. Any board member.
+	 * Adds a resolution to an agenda item. Vorsitzender or Schriftführer.
 	 *
 	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
 	 * @throws \OCA\Sitzungen\Exception\ConflictException if the meeting's protocol is already approved
@@ -38,9 +39,9 @@ class ResolutionService {
 	 * @throws \OCP\DB\Exception
 	 */
 	public function createResolution(int $agendaItemId, string $title, ?string $description, ?string $result = null): Resolution {
-		$userId = $this->roleService->requireBoardMember();
 		$item = $this->agendaItemMapper->findById($agendaItemId);
 		$meeting = $this->meetingMapper->findById($item->getMeetingId());
+		$userId = $this->requireResolutionManager($meeting);
 		$this->checkProtocolNotLocked($meeting);
 
 		if ($result !== null && !in_array($result, Resolution::RESULTS, true)) {
@@ -74,7 +75,7 @@ class ResolutionService {
 
 	/**
 	 * Sets the result of a resolution (unanimous|adopted|rejected).
-	 * Any board member. Individual votes are not tracked.
+	 * Vorsitzender or Schriftführer. Individual votes are not tracked.
 	 *
 	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
 	 * @throws \OCA\Sitzungen\Exception\ConflictException if the meeting's protocol is already approved
@@ -84,10 +85,10 @@ class ResolutionService {
 	 * @throws \OCP\DB\Exception
 	 */
 	public function setResult(int $resolutionId, string $result): Resolution {
-		$userId = $this->roleService->requireBoardMember();
 		// 404 if the resolution does not exist
 		$resolution = $this->resolutionMapper->findById($resolutionId);
 		$meeting = $this->meetingMapper->findById($resolution->getMeetingId());
+		$userId = $this->requireResolutionManager($meeting);
 		$this->checkProtocolNotLocked($meeting);
 
 		if (!in_array($result, Resolution::RESULTS, true)) {
@@ -112,7 +113,7 @@ class ResolutionService {
 
 	/**
 	 * Updates title, description and/or result of a resolution.
-	 * Any board member. Only provided fields are changed.
+	 * Vorsitzender or Schriftführer. Only provided fields are changed.
 	 *
 	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
 	 * @throws \OCA\Sitzungen\Exception\ConflictException if the meeting's protocol is already approved
@@ -122,9 +123,9 @@ class ResolutionService {
 	 * @throws \OCP\DB\Exception
 	 */
 	public function updateResolution(int $resolutionId, ?string $title, ?string $description, ?string $result): Resolution {
-		$userId = $this->roleService->requireBoardMember();
 		$resolution = $this->resolutionMapper->findById($resolutionId);
 		$meeting = $this->meetingMapper->findById($resolution->getMeetingId());
+		$userId = $this->requireResolutionManager($meeting);
 		$this->checkProtocolNotLocked($meeting);
 
 		$changes = [];
@@ -165,7 +166,7 @@ class ResolutionService {
 	}
 
 	/**
-	 * Deletes a resolution. Any board member.
+	 * Deletes a resolution. Vorsitzender or Schriftführer.
 	 *
 	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
 	 * @throws \OCA\Sitzungen\Exception\ConflictException if the meeting's protocol is already approved
@@ -174,9 +175,9 @@ class ResolutionService {
 	 * @throws \OCP\DB\Exception
 	 */
 	public function deleteResolution(int $resolutionId): void {
-		$userId = $this->roleService->requireBoardMember();
 		$resolution = $this->resolutionMapper->findById($resolutionId);
 		$meeting = $this->meetingMapper->findById($resolution->getMeetingId());
+		$userId = $this->requireResolutionManager($meeting);
 		$this->checkProtocolNotLocked($meeting);
 
 		$this->resolutionMapper->delete($resolution);
@@ -200,6 +201,24 @@ class ResolutionService {
 		if ($meeting->getProtocolStatus() === Meeting::PROTOCOL_STATUS_APPROVED) {
 			throw new ConflictException('Das Protokoll einer genehmigten Sitzung ist gesperrt');
 		}
+	}
+
+	/**
+	 * Resolutions may only be managed by the Vorsitzender (chair group)
+	 * or the Schriftführer (minute-taker) of the meeting.
+	 *
+	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
+	 */
+	private function requireResolutionManager(Meeting $meeting): string {
+		$userId = $this->roleService->getCurrentUserId();
+		if ($userId === null) {
+			throw new ForbiddenException('Anmeldung erforderlich');
+		}
+		if (!$this->roleService->isChair()
+			&& !($this->roleService->isBoardMember() && $meeting->getMinuteTaker() === $userId)) {
+			throw new ForbiddenException('Nur die Sitzungsleitung oder der Schriftführer kann Beschlüsse verwalten');
+		}
+		return $userId;
 	}
 
 	/**

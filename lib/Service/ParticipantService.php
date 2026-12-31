@@ -28,7 +28,8 @@ class ParticipantService {
 	}
 
 	/**
-	 * Any board member can add a participant. The timestamp defaults to
+	 * Adds a participant. Vorsitzender or Schriftführer of the meeting.
+	 * The timestamp defaults to
 	 * now but may be a past timestamp (retroactive entry). The participant
 	 * must be a member of one of the configured board groups.
 	 *
@@ -39,9 +40,9 @@ class ParticipantService {
 	 * @throws \OCP\DB\Exception
 	 */
 	public function addParticipant(int $meetingId, string $userId, ?\DateTime $timestamp): Participant {
-		$currentUserId = $this->roleService->requireBoardMember();
 		// 404 if the meeting does not exist
 		$meeting = $this->meetingMapper->findById($meetingId);
+		$currentUserId = $this->requireAttendanceManager($meeting);
 		$this->requireNotApproved($meeting);
 
 		$user = $this->userManager->get($userId);
@@ -74,8 +75,8 @@ class ParticipantService {
 	}
 
 	/**
-	 * Remove an attendance row (un-check "anwesend"). Any board member
-	 * may remove a participant.
+	 * Remove an attendance row (un-check "anwesend"). Vorsitzender or
+	 * Schriftführer of the meeting.
 	 *
 	 * @throws \OCA\Sitzungen\Exception\ForbiddenException
 	 * @throws \OCP\AppFramework\Db\DoesNotExistException if the participant does not exist
@@ -83,10 +84,10 @@ class ParticipantService {
 	 * @throws \OCP\DB\Exception
 	 */
 	public function removeParticipant(int $id): Participant {
-		$currentUserId = $this->roleService->requireBoardMember();
-
 		$participant = $this->participantMapper->findById($id);
-		$this->requireNotApproved($this->meetingMapper->findById($participant->getMeetingId()));
+		$meeting = $this->meetingMapper->findById($participant->getMeetingId());
+		$currentUserId = $this->requireAttendanceManager($meeting);
+		$this->requireNotApproved($meeting);
 		$this->participantMapper->delete($participant);
 
 		$this->auditLogService->log(
@@ -108,5 +109,23 @@ class ParticipantService {
 		if ($meeting->getProtocolStatus() === Meeting::PROTOCOL_STATUS_APPROVED) {
 			throw new ConflictException('Eine genehmigte Sitzung ist schreibgeschützt');
 		}
+	}
+
+	/**
+	 * Attendance may only be changed by the Vorsitzender (chair group)
+	 * or the Schriftführer (minute-taker) of the meeting.
+	 *
+	 * @throws ForbiddenException
+	 */
+	private function requireAttendanceManager(Meeting $meeting): string {
+		$userId = $this->roleService->getCurrentUserId();
+		if ($userId === null) {
+			throw new ForbiddenException('Anmeldung erforderlich');
+		}
+		if (!$this->roleService->isChair()
+			&& !($this->roleService->isBoardMember() && $meeting->getMinuteTaker() === $userId)) {
+			throw new ForbiddenException('Nur die Sitzungsleitung oder der Schriftführer kann die Anwesenheit ändern');
+		}
+		return $userId;
 	}
 }

@@ -60,6 +60,13 @@ export interface ResolutionListItem extends Resolution {
 	agendaItemPosition: number | null
 }
 
+export interface DetailsLock {
+	lockedBy: string
+	lockedByDisplayName: string
+	lockedAt: string
+	expiresAt: string
+}
+
 export interface AgendaItem {
 	id: number
 	meetingId: number
@@ -74,6 +81,8 @@ export interface AgendaItem {
 	updatedAt: string
 	protocolEntries?: ProtocolEntry[]
 	resolution?: Resolution | null
+	/** active details edit lock of another user, null when free */
+	detailsLock?: DetailsLock | null
 }
 
 export interface Participant {
@@ -191,6 +200,34 @@ export async function updateAgendaItem(id: number, title: string): Promise<Agend
 export async function updateAgendaItemDetails(id: number, details: string): Promise<AgendaItem> {
 	const { data } = await axios.put(apiUrl(`/agenda-items/${id}`), { details })
 	return data
+}
+
+export async function acquireDetailsLock(id: number): Promise<DetailsLock> {
+	const { data } = await axios.post(apiUrl(`/agenda-items/${id}/details-lock`))
+	return data
+}
+
+export async function forceDetailsLock(id: number): Promise<DetailsLock> {
+	const { data } = await axios.post(apiUrl(`/agenda-items/${id}/details-lock/force`))
+	return data
+}
+
+export async function releaseDetailsLock(id: number): Promise<void> {
+	await axios.delete(apiUrl(`/agenda-items/${id}/details-lock`))
+}
+
+/**
+ * Extracts the lock info from a 409 conflict error response, if present.
+ * @param e
+ */
+export function lockFromError(e: unknown): DetailsLock | null {
+	if (isAxiosError(e) && e.response?.status === 409) {
+		const lock = (e.response.data as { lock?: DetailsLock | null } | undefined)?.lock
+		if (lock !== undefined && lock !== null) {
+			return lock
+		}
+	}
+	return null
 }
 
 export async function reorderAgendaItems(meetingId: number, ids: number[]): Promise<AgendaItem[]> {
