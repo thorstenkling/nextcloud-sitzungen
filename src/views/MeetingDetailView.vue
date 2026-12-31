@@ -113,6 +113,13 @@ const isPlanned = computed(() => details.value?.meeting.status === 'planned')
 // Once the protocol is approved the whole meeting is read-only
 const isApproved = computed(() => details.value?.meeting.protocolStatus === 'approved')
 
+// While a meeting is running, attendance and agenda items stay hidden
+// until Leitung der Sitzung and Schriftführer are both set
+const rolesMissing = computed(() => {
+	const m = details.value?.meeting
+	return m?.status === 'active' && (!m.chair || !m.minuteTaker)
+})
+
 // Only planned meetings can be moved to a new date/time (chair only,
 // mirroring the backend)
 const canEditStartDate = computed(() => isChair.value && !isApproved.value && isPlanned.value)
@@ -1075,7 +1082,11 @@ watch(() => route.params.id, async () => {
 						</dl>
 					</div>
 
-					<div class="detail-sub">
+					<p v-if="rolesMissing" class="roles-hint">
+						Bitte zuerst Leitung der Sitzung und Schriftführer auswählen – Feststellung der Anwesenheit und Tagesordnungspunkte werden danach eingeblendet.
+					</p>
+
+					<div v-if="!rolesMissing" class="detail-sub">
 						<h4 class="detail-sub-title">
 							Feststellung der Anwesenheit
 						</h4>
@@ -1111,11 +1122,11 @@ watch(() => route.params.id, async () => {
 					</div>
 				</template>
 
-				<h4 v-if="!isPlanned" class="detail-sub-title">
+				<h4 v-if="!isPlanned && !rolesMissing" class="detail-sub-title">
 					Tagesordnungspunkte
 				</h4>
 
-				<ul class="agenda-list">
+				<ul v-if="isPlanned || !rolesMissing" class="agenda-list">
 					<li
 						v-for="(item, index) in items"
 						:key="item.id"
@@ -1254,7 +1265,7 @@ watch(() => route.params.id, async () => {
 					</li>
 				</ul>
 
-				<template v-if="!isPlanned && (agendaReadOnly || (isChair && !isApproved))">
+				<template v-if="!isPlanned && !rolesMissing && (agendaReadOnly || (isChair && !isApproved))">
 					<div class="detail-sub finalize-block">
 						<p v-if="agendaReadOnly" class="readonly-note">
 							Die Tagesordnung ist genehmigt.
@@ -1269,7 +1280,7 @@ watch(() => route.params.id, async () => {
 					</div>
 				</template>
 
-				<template v-if="agendaReadOnly || isApproved">
+				<template v-if="(agendaReadOnly || isApproved) && !rolesMissing">
 					<div v-for="item in items" :key="item.id" class="protocol-item">
 						<h4 class="detail-sub-title protocol-item-title">
 							TOP {{ item.position + 1 }}: {{ item.title }}
@@ -1757,6 +1768,11 @@ watch(() => route.params.id, async () => {
 .readonly-note {
 	color: var(--color-text-maxcontrast);
 	margin: 0;
+}
+
+.roles-hint {
+	color: var(--color-text-maxcontrast);
+	margin: 0 0 12px;
 }
 
 .protocol-item {
