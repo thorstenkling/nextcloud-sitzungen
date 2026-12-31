@@ -22,6 +22,18 @@ class AgendaItemMapper extends QBMapper {
 	 * @return AgendaItem[]
 	 * @throws \OCP\DB\Exception
 	 */
+	public function findAll(): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName());
+
+		return $this->findEntities($qb);
+	}
+
+	/**
+	 * @return AgendaItem[]
+	 * @throws \OCP\DB\Exception
+	 */
 	public function findByMeetingId(int $meetingId): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('*')

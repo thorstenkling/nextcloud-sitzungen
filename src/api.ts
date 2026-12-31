@@ -418,3 +418,69 @@ export async function reorderTypeItems(typeId: number, ids: number[]): Promise<T
 	const { data } = await axios.put(apiUrl(`/settings/types/${typeId}/items/order`), { ids })
 	return data
 }
+
+// --- Admin: data export / import / delete ---
+
+export interface ImportUserRef {
+	id: string
+	displayName: string
+	existsOnTarget: boolean
+	matchedTargetId: string | null
+}
+
+export interface ImportGroupRef {
+	id: string
+	displayName: string
+	matchedTargetId: string | null
+}
+
+export interface ImportReport {
+	formatVersion: number
+	appVersion: string
+	exportedAt: string | null
+	instanceUrl: string | null
+	counts: Record<string, number>
+	users: ImportUserRef[]
+	targetUsers: { id: string, displayName: string }[]
+	groups: Record<string, ImportGroupRef>
+	targetGroups: { id: string, displayName: string }[]
+	pdfFolder: string
+	pdfsIncluded: number
+	warnings: string[]
+}
+
+export interface ImportMappings {
+	users: Record<string, string>
+	groups: { chairGroup: string | null, memberGroup: string | null }
+	pdfFolder: string
+}
+
+export interface ImportResult {
+	counts: Record<string, number>
+	warnings: string[]
+	settings: { chairGroup: string | null, memberGroup: string | null, pdfFolder: string }
+}
+
+export function adminExportUrl(): string {
+	return generateUrl('/apps/sitzungen/api/v1/admin/export')
+}
+
+export async function validateImport(file: File): Promise<ImportReport> {
+	const form = new FormData()
+	form.append('file', file)
+	const { data } = await axios.post(apiUrl('/admin/import/validate'), form)
+	return data
+}
+
+export async function executeImport(file: File, mappings: ImportMappings): Promise<ImportResult> {
+	const form = new FormData()
+	form.append('file', file)
+	form.append('mappings', JSON.stringify(mappings))
+	const { data } = await axios.post(apiUrl('/admin/import'), form)
+	return data
+}
+
+export async function deleteAllData(): Promise<Record<string, number>> {
+	const { data } = await axios.post(apiUrl('/admin/delete-all'))
+	return data.deleted
+}

@@ -1,10 +1,19 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
+import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
-import { errorMessage, fetchSettings, saveSettings } from './api'
-import type { Settings } from './api'
+import {
+	adminExportUrl,
+	deleteAllData,
+	errorMessage,
+	executeImport,
+	fetchSettings,
+	saveSettings,
+	validateImport,
+} from './api'
+import type { ImportReport, ImportResult, Settings } from './api'
 
 type OcFilePicker = (title: string, callback: (path: string) => void, multiselect?: boolean, mimetype?: string | string[], modal?: boolean, type?: string, path?: string) => void
 
@@ -37,11 +46,11 @@ async function load() {
 	}
 }
 
-// Open the Nextcloud folder browser (core file picker) to choose the PDF
-// destination folder; the picked path is relative to the user's files root.
-// The picker starts at the files root: the configured folder may not exist
-// yet, and a non-existent start path would show an empty list.
-function openFolderPicker() {
+// Open the Nextcloud folder browser (core file picker) to choose a folder;
+// the picked path is relative to the user's files root. The picker starts
+// at the files root: the configured folder may not exist yet, and a
+// non-existent start path would show an empty list.
+function pickFolder(onPicked: (relativePath: string) => void) {
 	const oc = (window as unknown as { OC?: { dialogs?: { filepicker?: OcFilePicker } } }).OC
 	if (!oc?.dialogs?.filepicker) {
 		actionError.value = 'Die Dateiauswahl ist auf dieser Seite nicht verfügbar.'
@@ -56,11 +65,23 @@ function openFolderPicker() {
 				return
 			}
 			actionError.value = null
-			pdfFolder.value = relative
+			onPicked(relative)
 		},
 		false,
 		'httpd/unix-directory',
 	)
+}
+
+function openFolderPicker() {
+	pickFolder((relative) => {
+		pdfFolder.value = relative
+	})
+}
+
+function openImportFolderPicker() {
+	pickFolder((relative) => {
+		pdfFolderMapping.value = relative
+	})
 }
 
 async function saveScalars() {
@@ -74,6 +95,142 @@ async function saveScalars() {
 		actionError.value = errorMessage(e)
 	} finally {
 		savingScalars.value = false
+	}
+}
+
+// --- Data export / import / delete ---
+
+const importFileInput = ref<HTMLInputElement | null>(null)
+const importFile = ref<File | null>(null)
+const importReport = ref<ImportReport | null>(null)
+const importResult = ref<ImportResult | null>(null)
+const importDialogOpen = ref(false)
+const importBusy = ref(false)
+const userMappings = ref<Record<string, string>>({})
+const chairGroupMapping = ref('')
+const memberGroupMapping = ref('')
+const pdfFolderMapping = ref('')
+const backupConfirmed = ref(false)
+
+const deleteDialogOpen = ref(false)
+const deleteConfirmText = ref('')
+const deleteBusy = ref(false)
+
+const sectionLabels: Record<string, string> = {
+	meetingTypes: 'Sitzungstypen',
+	typeItems: 'Standard-Tagesordnungspunkte',
+	meetings: 'Sitzungen',
+	agendaItems: 'Tagesordnungspunkte',
+	protocolEntries: 'Protokolleinträge',
+	resolutions: 'Beschlüsse',
+	participants: 'Teilnehmer',
+	todos: 'Aufgaben',
+	todoAssignees: 'Aufgaben-Zuständige',
+	images: 'Bilder',
+}
+
+function exportData() {
+	actionError.value = null
+	notice.value = null
+	window.location.href = adminExportUrl()
+}
+
+function pickImportFile() {
+	importFileInput.value?.click()
+}
+
+async function onImportFilePicked(event: Event) {
+	const input = event.target as HTMLInputElement
+	const file = input.files?.[0]
+	input.value = ''
+	if (!file) {
+		return
+	}
+	importBusy.value = true
+	actionError.value = null
+	notice.value = null
+	try {
+		const report = await validateImport(file)
+		importFile.value = file
+		importReport.value = report
+		importResult.value = null
+		userMappings.value = Object.fromEntries(report.users.map((u) => [u.id, u.matchedTargetId ?? '']))
+		chairGroupMapping.value = report.groups.chairGroup?.matchedTargetId ?? ''
+		memberGroupMapping.value = report.groups.memberGroup?.matchedTargetId ?? ''
+		// the PDF folder is mandatory and deliberately NOT prepopulated;
+		// the admin picks it explicitly via the folder browser
+		pdfFolderMapping.value = ''
+		backupConfirmed.value = false
+		importDialogOpen.value = true
+	} catch (e) {
+		actionError.value = errorMessage(e)
+	} finally {
+		importBusy.value = false
+	}
+}
+
+// every referenced source user must be mapped before the import may run
+const allUsersMapped = computed(() => {
+	if (!importReport.value) {
+		return false
+	}
+	return importReport.value.users.every((u) => (userMappings.value[u.id] ?? '') !== '')
+})
+
+const canExecuteImport = computed(() => allUsersMapped.value
+	&& backupConfirmed.value
+	&& pdfFolderMapping.value !== ''
+	&& !importBusy.value
+	&& importFile.value !== null)
+
+async function runImport() {
+	if (!importFile.value || !canExecuteImport.value) {
+		return
+	}
+	importBusy.value = true
+	actionError.value = null
+	try {
+		importResult.value = await executeImport(importFile.value, {
+			users: userMappings.value,
+			groups: {
+				chairGroup: chairGroupMapping.value || null,
+				memberGroup: memberGroupMapping.value || null,
+			},
+			pdfFolder: pdfFolderMapping.value,
+		})
+		importReport.value = null
+		notice.value = 'Import abgeschlossen.'
+		await load()
+	} catch (e) {
+		actionError.value = errorMessage(e)
+	} finally {
+		importBusy.value = false
+	}
+}
+
+function closeImportDialog() {
+	importDialogOpen.value = false
+	importReport.value = null
+	importResult.value = null
+	importFile.value = null
+}
+
+async function runDeleteAll() {
+	if (deleteConfirmText.value !== 'LÖSCHEN' || deleteBusy.value) {
+		return
+	}
+	deleteBusy.value = true
+	actionError.value = null
+	notice.value = null
+	try {
+		await deleteAllData()
+		deleteDialogOpen.value = false
+		deleteConfirmText.value = ''
+		notice.value = 'Alle Daten wurden gelöscht.'
+	} catch (e) {
+		actionError.value = errorMessage(e)
+	} finally {
+		deleteBusy.value = false
 	}
 }
 
@@ -136,7 +293,185 @@ onMounted(() => {
 					Speichern
 				</NcButton>
 			</section>
+
+			<section class="settings-section">
+				<h2>Daten Export und Import</h2>
+				<p class="hint">
+					Exportiert alle Sitzungsdaten (Sitzungstypen, Sitzungen, Tagesordnungspunkte, Protokolle,
+					Beschlüsse, Teilnehmer, Aufgaben, Bilder und lesbare Protokoll-PDFs) als ZIP-Archiv zur
+					Übernahme in eine andere Instanz. Audit-Protokolle werden nicht exportiert.
+					Beim Import werden vorhandene Daten ersetzt; für jeden referenzierten Benutzer muss ein
+					Zielbenutzer gewählt werden.
+				</p>
+				<div class="export-import-buttons">
+					<NcButton variant="primary" @click="exportData">
+						Daten exportieren
+					</NcButton>
+					<NcButton variant="secondary" :disabled="importBusy" @click="pickImportFile">
+						Daten importieren
+					</NcButton>
+					<NcButton variant="error" :disabled="importBusy" @click="deleteDialogOpen = true">
+						Alle Daten löschen
+					</NcButton>
+				</div>
+				<input
+					ref="importFileInput"
+					type="file"
+					accept=".zip,application/zip"
+					class="import-file-input"
+					@change="onImportFilePicked">
+			</section>
 		</template>
+
+		<!-- Import: validation report, mapping and confirmation -->
+		<NcDialog
+			:open="importDialogOpen"
+			name="Daten importieren"
+			size="large"
+			:close-on-click-outside="false"
+			@update:open="importDialogOpen = $event">
+			<div v-if="importResult" class="import-dialog">
+				<NcNoteCard type="success">
+					Import abgeschlossen.
+				</NcNoteCard>
+				<ul class="import-counts">
+					<li v-for="(count, section) in importResult.counts" :key="section">
+						{{ sectionLabels[section] ?? section }}: {{ count }}
+					</li>
+				</ul>
+				<NcNoteCard v-for="(w, i) in importResult.warnings" :key="i" type="warning">
+					{{ w }}
+				</NcNoteCard>
+				<div class="dialog-buttons">
+					<NcButton variant="primary" @click="closeImportDialog">
+						Schließen
+					</NcButton>
+				</div>
+			</div>
+			<div v-else-if="importReport" class="import-dialog">
+				<p class="hint">
+					Export der Instanz <strong>{{ importReport.instanceUrl ?? 'unbekannt' }}</strong>
+					vom {{ importReport.exportedAt ?? 'unbekannt' }}
+					(App-Version {{ importReport.appVersion }}, Formatversion {{ importReport.formatVersion }}).
+				</p>
+				<NcNoteCard v-for="(w, i) in importReport.warnings" :key="i" type="warning">
+					{{ w }}
+				</NcNoteCard>
+				<NcNoteCard type="warning">
+					Der Import <strong>ersetzt alle vorhandenen Daten</strong> dieser Instanz
+					(inkl. Audit-Protokoll und Bilder). Vorhandene PDF-Dateien in Benutzerordnern
+					bleiben erhalten. {{ importReport.pdfsIncluded }} PDF(s) sind im Archiv enthalten.
+				</NcNoteCard>
+				<ul class="import-counts">
+					<li v-for="(count, section) in importReport.counts" :key="section">
+						{{ sectionLabels[section] ?? section }}: {{ count }}
+					</li>
+				</ul>
+
+				<h3>Benutzer zuordnen</h3>
+				<p class="hint">
+					Für jeden referenzierten Benutzer muss ein Zielbenutzer dieser Instanz gewählt werden.
+				</p>
+				<div class="mapping-list">
+					<div v-for="u in importReport.users" :key="u.id" class="mapping-row">
+						<span class="mapping-source">
+							{{ u.displayName }} ({{ u.id }})
+							<span v-if="!u.existsOnTarget" class="mapping-missing">existiert hier nicht</span>
+						</span>
+						<select v-model="userMappings[u.id]" class="user-select">
+							<option value="" disabled>
+								Zielbenutzer wählen …
+							</option>
+							<option v-for="t in importReport.targetUsers" :key="t.id" :value="t.id">
+								{{ t.displayName }} ({{ t.id }})
+							</option>
+						</select>
+					</div>
+				</div>
+
+				<h3>Gruppen und Ordner</h3>
+				<div class="mapping-row">
+					<span class="mapping-source">Vorstandsvorsitzende ({{ importReport.groups.chairGroup?.displayName ?? '–' }})</span>
+					<select v-model="chairGroupMapping" class="user-select">
+						<option value="">
+							– unverändert lassen –
+						</option>
+						<option v-for="g in importReport.targetGroups" :key="g.id" :value="g.id">
+							{{ g.displayName }} ({{ g.id }})
+						</option>
+					</select>
+				</div>
+				<div class="mapping-row">
+					<span class="mapping-source">Vorstandsmitglieder ({{ importReport.groups.memberGroup?.displayName ?? '–' }})</span>
+					<select v-model="memberGroupMapping" class="user-select">
+						<option value="">
+							– unverändert lassen –
+						</option>
+						<option v-for="g in importReport.targetGroups" :key="g.id" :value="g.id">
+							{{ g.displayName }} ({{ g.id }})
+						</option>
+					</select>
+				</div>
+				<div class="mapping-row">
+					<span class="mapping-source">Ordner für Protokoll-PDFs <span class="mapping-required">*pflichtfeld</span></span>
+					<div class="folder-picker">
+						<span class="folder-path">{{ pdfFolderMapping || '–' }}</span>
+						<NcButton variant="secondary" @click="openImportFolderPicker">
+							Ordner auswählen …
+						</NcButton>
+					</div>
+				</div>
+
+				<label class="backup-confirm">
+					<input v-model="backupConfirmed" type="checkbox">
+					Ich habe zuvor einen Export dieser Instanz als Backup erstellt.
+				</label>
+				<p v-if="!allUsersMapped" class="hint mapping-hint">
+					Bitte zuerst für alle Benutzer einen Zielbenutzer wählen.
+				</p>
+				<p v-if="pdfFolderMapping === ''" class="hint mapping-hint">
+					Bitte einen Ordner für die Protokoll-PDFs auswählen.
+				</p>
+				<div class="dialog-buttons">
+					<NcButton variant="secondary" :disabled="importBusy" @click="closeImportDialog">
+						Abbrechen
+					</NcButton>
+					<NcButton variant="error" :disabled="!canExecuteImport" @click="runImport">
+						{{ importBusy ? 'Import läuft …' : 'Import ausführen (ersetzt alle Daten)' }}
+					</NcButton>
+				</div>
+			</div>
+		</NcDialog>
+
+		<!-- Delete all: typed confirmation -->
+		<NcDialog
+			:open="deleteDialogOpen"
+			name="Alle Daten löschen"
+			@update:open="deleteDialogOpen = $event">
+			<div class="import-dialog">
+				<NcNoteCard type="error">
+					Diese Aktion löscht <strong>alle Sitzungsdaten unwiderruflich</strong>:
+					Sitzungen, Tagesordnungspunkte, Protokolle, Beschlüsse, Teilnehmer, Aufgaben,
+					Bilder und das Audit-Protokoll. Die Einstellungen (Gruppen, PDF-Ordner) bleiben
+					erhalten. Vorhandene PDF-Dateien in Benutzerordnern werden nicht gelöscht.
+				</NcNoteCard>
+				<p class="hint">
+					Zur Bestätigung bitte <strong>LÖSCHEN</strong> eingeben:
+				</p>
+				<input v-model="deleteConfirmText"
+					type="text"
+					class="user-select delete-confirm-input"
+					autocomplete="off">
+				<div class="dialog-buttons">
+					<NcButton variant="secondary" :disabled="deleteBusy" @click="deleteDialogOpen = false">
+						Abbrechen
+					</NcButton>
+					<NcButton variant="error" :disabled="deleteConfirmText !== 'LÖSCHEN' || deleteBusy" @click="runDeleteAll">
+						{{ deleteBusy ? 'Löscht …' : 'Endgültig löschen' }}
+					</NcButton>
+				</div>
+			</div>
+		</NcDialog>
 	</div>
 </template>
 
@@ -213,5 +548,88 @@ onMounted(() => {
 	width: auto;
 	min-height: 0;
 	min-width: 260px;
+}
+
+.export-import-buttons {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px;
+}
+
+.import-file-input {
+	display: none;
+}
+
+.import-dialog {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-width: 320px;
+	max-width: 860px;
+	padding-bottom: 8px;
+}
+
+.import-dialog h3 {
+	margin: 8px 0 0;
+	font-size: 15px;
+}
+
+.import-counts {
+	margin: 0;
+	padding-left: 20px;
+	font-size: 13px;
+	color: var(--color-text-maxcontrast);
+}
+
+/* no height limit: the dialog grows to fit the content without scrolling */
+.mapping-list {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.mapping-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
+
+.mapping-source {
+	font-size: 13px;
+}
+
+.mapping-required {
+	color: var(--sitzungen-error);
+	font-size: 12px;
+}
+
+.mapping-missing {
+	display: block;
+	color: var(--sitzungen-error);
+	font-size: 12px;
+}
+
+.mapping-hint {
+	color: var(--sitzungen-error);
+}
+
+.backup-confirm {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 13px;
+	cursor: pointer;
+}
+
+.dialog-buttons {
+	display: flex;
+	justify-content: flex-end;
+	gap: 12px;
+	margin-top: 8px;
+}
+
+.delete-confirm-input {
+	min-width: 200px;
 }
 </style>

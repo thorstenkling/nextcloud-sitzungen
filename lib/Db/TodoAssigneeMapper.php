@@ -22,6 +22,18 @@ class TodoAssigneeMapper extends QBMapper {
 	 * @return TodoAssignee[]
 	 * @throws \OCP\DB\Exception
 	 */
+	public function findAll(): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName());
+
+		return $this->findEntities($qb);
+	}
+
+	/**
+	 * @return TodoAssignee[]
+	 * @throws \OCP\DB\Exception
+	 */
 	public function findByTodoId(int $todoId): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('*')

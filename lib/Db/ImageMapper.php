@@ -22,6 +22,18 @@ class ImageMapper extends QBMapper {
 	 * @return Image[]
 	 * @throws \OCP\DB\Exception
 	 */
+	public function findAll(): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName());
+
+		return $this->findEntities($qb);
+	}
+
+	/**
+	 * @return Image[]
+	 * @throws \OCP\DB\Exception
+	 */
 	public function findByProtocolEntryId(int $protocolEntryId): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('*')

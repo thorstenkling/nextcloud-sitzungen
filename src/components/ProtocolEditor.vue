@@ -1314,7 +1314,7 @@ function onPasteCapture(event: ClipboardEvent) {
 }
 
 .dropdown-item-danger {
-	color: var(--color-error);
+	color: var(--sitzungen-error);
 }
 
 .dropdown-item-danger:hover {

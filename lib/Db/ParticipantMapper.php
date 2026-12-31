@@ -22,6 +22,18 @@ class ParticipantMapper extends QBMapper {
 	 * @return Participant[]
 	 * @throws \OCP\DB\Exception
 	 */
+	public function findAll(): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName());
+
+		return $this->findEntities($qb);
+	}
+
+	/**
+	 * @return Participant[]
+	 * @throws \OCP\DB\Exception
+	 */
 	public function findByMeetingId(int $meetingId): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('*')

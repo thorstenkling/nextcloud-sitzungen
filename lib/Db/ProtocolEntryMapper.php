@@ -22,6 +22,18 @@ class ProtocolEntryMapper extends QBMapper {
 	 * @return ProtocolEntry[]
 	 * @throws \OCP\DB\Exception
 	 */
+	public function findAll(): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName());
+
+		return $this->findEntities($qb);
+	}
+
+	/**
+	 * @return ProtocolEntry[]
+	 * @throws \OCP\DB\Exception
+	 */
 	public function findByAgendaItemId(int $agendaItemId): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('*')

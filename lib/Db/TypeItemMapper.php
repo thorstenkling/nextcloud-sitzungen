@@ -22,6 +22,18 @@ class TypeItemMapper extends QBMapper {
 	 * @return TypeItem[]
 	 * @throws \OCP\DB\Exception
 	 */
+	public function findAll(): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName());
+
+		return $this->findEntities($qb);
+	}
+
+	/**
+	 * @return TypeItem[]
+	 * @throws \OCP\DB\Exception
+	 */
 	public function findByTypeId(int $typeId): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('*')

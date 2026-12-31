@@ -1,0 +1,6 @@
+/* App-wide overrides for Nextcloud CSS variables.
+   --color-error is too light for small hint text on white background,
+   so red text uses this darker red everywhere. */
+:root {
+	--sitzungen-error: #b3261e;
+}

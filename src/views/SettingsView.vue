@@ -820,7 +820,7 @@ onMounted(() => {
 }
 
 .delete-btn:hover {
-	color: var(--color-error);
+	color: var(--sitzungen-error);
 }
 
 .edit-btn:hover {
