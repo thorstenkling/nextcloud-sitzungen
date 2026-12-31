@@ -56,7 +56,7 @@ const editor = useEditor({
 		Color,
 		BackgroundColor,
 		Table.configure({
-			resizable: false,
+			resizable: true,
 		}),
 		TableRow,
 		TableCell,
@@ -1541,6 +1541,9 @@ function onPasteCapture(event: ClipboardEvent) {
 	width: 100%;
 	margin: 0.5em 0;
 	table-layout: fixed;
+	/* Nextcloud core sets table { white-space: nowrap } (inherited by
+	   all cells), which suppresses any line wrapping inside cells */
+	white-space: normal;
 }
 
 .protocol-input :deep(th),
@@ -1552,6 +1555,10 @@ function onPasteCapture(event: ClipboardEvent) {
 	vertical-align: top;
 	text-align: left;
 	position: relative;
+	/* long words and URLs must wrap instead of spilling into the
+	   next column */
+	overflow-wrap: break-word;
+	word-break: break-word;
 }
 
 .protocol-input :deep(th),
@@ -1568,6 +1575,37 @@ function onPasteCapture(event: ClipboardEvent) {
 /* TipTap adds a selectedCell class on cell selection */
 .protocol-input :deep(.selectedCell) {
 	background: var(--color-primary-light);
+}
+
+/* Column resizing (prosemirror-tables columnResizing plugin): the
+   wrapper scrolls horizontally when a resized table is wider than the
+   editor; the handle appears at the column border on hover and while
+   dragging. */
+.protocol-input :deep(.tableWrapper) {
+	overflow-x: auto;
+}
+
+.protocol-input :deep(.column-resize-handle) {
+	position: absolute;
+	right: -2px;
+	top: 0;
+	bottom: -2px;
+	width: 4px;
+	z-index: 20;
+	background-color: var(--color-primary);
+	pointer-events: none;
+}
+
+.protocol-input :deep(.resize-cursor),
+.protocol-input :deep(.resize-cursor *) {
+	cursor: col-resize;
+}
+
+/* Read-only view: resized columns wider than the box scroll instead of
+   breaking the layout (browsers ignore the colwidth attribute, the
+   sanitizer emits inline width styles that can exceed the box). */
+.protocol-readonly {
+	overflow-x: auto;
 }
 </style>
 

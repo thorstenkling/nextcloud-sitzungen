@@ -10,7 +10,8 @@ namespace OCA\Sitzungen\Service;
  * text content is kept), dangerous tags are dropped with their content.
  * Attributes are stripped except an allowlist per tag (a[href],
  * img[src,alt], span[style] restricted to validated text/background
- * colors); URL
+ * colors, td/th[colwidth] from the editor's column resizing, mirrored
+ * as an inline width style for the read-only view and the PDF); URL
  * attributes are additionally checked against a scheme allowlist to block
  * javascript:/data: and similar. Plain text input passes through with
  * special characters escaped, so legacy plain text entries remain valid.
@@ -29,8 +30,8 @@ class RichTextSanitizer {
 		'a' => ['href'],
 		'img' => ['src', 'alt'],
 		'span' => ['style'],
-		'td' => ['colspan', 'rowspan'],
-		'th' => ['colspan', 'rowspan', 'scope'],
+		'td' => ['colspan', 'rowspan', 'colwidth'],
+		'th' => ['colspan', 'rowspan', 'scope', 'colwidth'],
 	];
 
 	/** URL schemes allowed in href/src; relative URLs (no scheme) are always allowed. */
@@ -140,6 +141,9 @@ class RichTextSanitizer {
 			if (($name === 'colspan' || $name === 'rowspan') && !$this->isValidSpan($attr->nodeValue)) {
 				$remove[] = $attr->nodeName;
 			}
+			if ($name === 'colwidth' && !$this->isValidColwidth($attr->nodeValue)) {
+				$remove[] = $attr->nodeName;
+			}
 			if ($name === 'scope' && !in_array(strtolower($attr->nodeValue), ['row', 'col', 'rowgroup', 'colgroup'], true)) {
 				$remove[] = $attr->nodeName;
 			}
@@ -149,6 +153,16 @@ class RichTextSanitizer {
 		}
 		if ($cleanedStyle !== null) {
 			$element->setAttribute('style', $cleanedStyle);
+		}
+		if (($tag === 'td' || $tag === 'th') && $element->hasAttribute('colwidth')) {
+			// Browsers ignore the colwidth attribute, so emit an inline
+			// width as well: the resized columns then also render in the
+			// read-only view and in the PDF. For colspan cells colwidth
+			// holds one value per spanned column, the width is the sum.
+			$width = array_sum(array_map('intval', explode(',', $element->getAttribute('colwidth'))));
+			if ($width > 0) {
+				$element->setAttribute('style', 'width: ' . $width . 'px');
+			}
 		}
 	}
 
@@ -213,6 +227,24 @@ class RichTextSanitizer {
 		}
 		$int = (int)$trimmed;
 		return $int >= 1 && $int <= 100;
+	}
+
+	/**
+	 * Validates colwidth values written by the editor's column resizing:
+	 * one pixel width per spanned column, comma-separated (0 means the
+	 * column has no explicit width). Each value must be 0-9999.
+	 */
+	private function isValidColwidth(string $value): bool {
+		$trimmed = trim($value);
+		if (preg_match('/^\d{1,4}(,\d{1,4})*$/', $trimmed) !== 1) {
+			return false;
+		}
+		foreach (explode(',', $trimmed) as $part) {
+			if ((int)$part > 9999) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/**

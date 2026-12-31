@@ -73,7 +73,7 @@ class ProtocolPdfService {
 	 * it as the approval date.
 	 *
 	 * @return array{path: string, fileId: int} the stored file path (relative
-	 *         to the user's files) and the file id for direct linking
+	 *                                          to the user's files) and the file id for direct linking
 	 * @throws \OCP\DB\Exception
 	 * @throws \OCP\Files\NotPermittedException
 	 */
@@ -222,7 +222,8 @@ class ProtocolPdfService {
 			// tables in protocol entry content: collapsed borders, header
 			// row with light background, alternating row shading
 			. '.entry table{border-collapse:collapse;width:100%;margin:6pt 0;page-break-inside:auto;}'
-			. '.entry th,.entry td{border:0.75pt solid #999;padding:4pt 6pt;vertical-align:top;text-align:left;font-size:10pt;}'
+			. '.entry th,.entry td{border:0.75pt solid #999;padding:4pt 6pt;vertical-align:top;text-align:left;font-size:10pt;'
+			. 'overflow-wrap:break-word;word-wrap:break-word;}'
 			. '.entry th{background:#e8e8e8;font-weight:bold;}'
 			. '.entry tr:nth-child(even) td{background:#f5f5f5;}'
 			. '.entry tr{page-break-inside:avoid;}'
@@ -410,7 +411,7 @@ class ProtocolPdfService {
 	 * (CSS px; dompdf renders 1px as 0.75pt).
 	 *
 	 * @return array{?int, ?int} width and height, or [null, null] when the
-	 *         image dimensions cannot be determined
+	 *                           image dimensions cannot be determined
 	 */
 	private function scaledDimensions(string $content, int $maxWidth, int $maxHeight): array {
 		$size = @getimagesizefromstring($content);
