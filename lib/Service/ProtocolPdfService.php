@@ -88,8 +88,9 @@ class ProtocolPdfService {
 			];
 		}
 		$participants = $this->participantMapper->findByMeetingId($meeting->getId());
+		$resolutions = $this->resolutionMapper->findByMeetingId($meeting->getId());
 
-		$pdf = $this->renderPdf($meeting, $itemsData, $participants, $this->userTimeZone($userId));
+		$pdf = $this->renderPdf($meeting, $itemsData, $participants, $resolutions, $this->userTimeZone($userId));
 
 		return $this->store($meeting, $userId, $pdf);
 	}
@@ -113,10 +114,11 @@ class ProtocolPdfService {
 	/**
 	 * @param array<int, array{item: AgendaItem, entries: ProtocolEntry[], resolution: ?Resolution}> $itemsData
 	 * @param Participant[] $participants
+	 * @param Resolution[] $resolutions all resolutions of the meeting (including those whose TOP was deleted)
 	 */
-	private function renderPdf(Meeting $meeting, array $itemsData, array $participants, \DateTimeZone $timeZone): string {
+	private function renderPdf(Meeting $meeting, array $itemsData, array $participants, array $resolutions, \DateTimeZone $timeZone): string {
 		$dompdf = new Dompdf();
-		$dompdf->loadHtml($this->buildHtml($meeting, $itemsData, $participants, $timeZone));
+		$dompdf->loadHtml($this->buildHtml($meeting, $itemsData, $participants, $resolutions, $timeZone));
 		$dompdf->setPaper('A4', 'portrait');
 		$dompdf->render();
 
@@ -153,8 +155,9 @@ class ProtocolPdfService {
 	/**
 	 * @param array<int, array{item: AgendaItem, entries: ProtocolEntry[], resolution: ?Resolution}> $itemsData
 	 * @param Participant[] $participants
+	 * @param Resolution[] $resolutions all resolutions of the meeting (including those whose TOP was deleted)
 	 */
-	private function buildHtml(Meeting $meeting, array $itemsData, array $participants, \DateTimeZone $timeZone): string {
+	private function buildHtml(Meeting $meeting, array $itemsData, array $participants, array $resolutions, \DateTimeZone $timeZone): string {
 		$e = static fn (?string $value): string => htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
 		// user-entered wall times (start, planned end) are printed as stored
 		$formatDate = static fn (?\DateTime $date): string => $date?->format('d.m.Y H:i') ?? '—';
@@ -253,7 +256,9 @@ class ProtocolPdfService {
 			. ' vom ' . $e($meeting->getStartDate()?->format('d.m.Y') ?? '—')
 			. ' - genehmigt am ' . $e($formatInstantDate($meeting->getUpdatedAt())) . '</div>';
 
-		$html .= '<h1 class="doc">Protokoll: ' . $e($meeting->getTitle()) . '</h1>';
+		// document title: protocol of the meeting TYPE (not the meeting
+		// name, which usually starts with the date)
+		$html .= '<h1 class="doc">Protokoll ' . $e($typeName) . '</h1>';
 		// the actual end (a UTC instant) wins; a planned end_date is a
 		// user-entered wall time and is printed as entered
 		$end = $meeting->getEndedAt() !== null
@@ -261,6 +266,44 @@ class ProtocolPdfService {
 			: $formatDate($meeting->getEndDate());
 		$html .= '<p class="meta">Beginn: ' . $e($formatDate($meeting->getStartDate()))
 			. ' &nbsp;|&nbsp; Ende: ' . $e($end) . '</p>';
+		// the two meeting roles, directly under the Beginn row
+		$chair = $meeting->getChair();
+		$minuteTaker = $meeting->getMinuteTaker();
+		$html .= '<p class="meta">Leitung der Sitzung: '
+			. $e($chair !== null && $chair !== '' ? $displayName($chair) : '—') . '</p>';
+		$html .= '<p class="meta">Schriftführer: '
+			. $e($minuteTaker !== null && $minuteTaker !== '' ? $displayName($minuteTaker) : '—') . '</p>';
+
+		// consolidated list of all resolutions of the meeting, similar to
+		// the Beschlüsse page; only rendered when the meeting has any.
+		// Unlike the per-TOP blocks in the Sitzungsprotokoll section this
+		// also includes resolutions whose TOP was deleted (item deletion
+		// does not cascade to resolutions). Meeting and date are not
+		// repeated per resolution: the whole document is the protocol of
+		// this one meeting.
+		if ($resolutions !== []) {
+			$itemsById = [];
+			foreach ($itemsData as $data) {
+				$itemsById[$data['item']->getId()] = $data['item'];
+			}
+			$html .= '<h2 class="doc">Beschlüsse</h2>';
+			foreach ($resolutions as $resolution) {
+				$item = $itemsById[$resolution->getAgendaItemId()] ?? null;
+				$topLabel = $item !== null
+					? 'TOP ' . (string)($item->getPosition() + 1) . ': ' . $item->getTitle()
+					: '–';
+				$resultLabel = self::RESULT_LABELS[$resolution->getResult() ?? ''] ?? '—';
+				$html .= '<div class="resolution">'
+					. '<p class="resolution-title">' . $e($resolution->getTitle()) . '</p>'
+					. '<p class="meta">' . $e($topLabel) . '</p>';
+				$description = trim((string)$resolution->getDescription());
+				if ($description !== '') {
+					$html .= '<p>' . nl2br($e($description)) . '</p>';
+				}
+				$html .= '<p><strong>Ergebnis: ' . $e($resultLabel) . '</strong></p>'
+					. '</div>';
+			}
+		}
 
 		$html .= '<h2 class="doc">Teilnehmer</h2><ul>';
 		foreach ($participants as $participant) {
